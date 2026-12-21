@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block contenu %}
+<p class="soldes">Soldes :
+  {% for type_, s in soldes.items() %}
+    {{ types[type_]['libelle'] }} {{ s['solde'] }} j{% if s['en_attente'] %} (dont {{ s['en_attente'] }} j en attente){% endif %}{% if not loop.last %} ·{% endif %}
+  {% endfor %}
+</p>
+
+<h2>Nouvelle demande</h2>
+{% if erreur %}<p class="erreur">{{ erreur }}</p>{% endif %}
+<form method="post" action="{{ url_for('routes.nouvelle_demande') }}" enctype="multipart/form-data" class="carte">
+  <p>
+    <label>Du <input type="date" name="date_debut" value="{{ saisie.get('date_debut', '') }}"></label>
+    <label>au <input type="date" name="date_fin" value="{{ saisie.get('date_fin', '') }}"></label>
+    <label>Type :
+      <select name="type" id="type">
+        {% for cle, infos in types.items() %}
+          <option value="{{ cle }}" data-justificatif="{{ 1 if infos['justificatif'] else 0 }}"
+            {% if saisie.get('type') == cle %}selected{% endif %}>{{ infos['libelle'] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </p>
+  <p><label>Motif (optionnel) : <input type="text" name="motif" value="{{ saisie.get('motif', '') }}"></label></p>
+  <p id="champ-justificatif"><label>Pièce justificative * :
+    <input type="file" name="justificatif" id="justificatif" accept=".pdf,.jpg,.jpeg,.png"></label></p>
+  <p><button type="submit">Envoyer</button></p>
+</form>
+
+<h2>Mes demandes</h2>
+{% if demandes %}
+<table>
+  {% for d in demandes %}
+  <tr>
+    <td>{{ d['date_debut'][8:10] }}/{{ d['date_debut'][5:7] }}–{{ d['date_fin'][8:10] }}/{{ d['date_fin'][5:7] }}</td>
+    <td>{{ d['nb_jours'] }} j</td>
+    <td>{{ types[d['type']]['libelle'] }}
+      {% if d['justificatif_nom'] %}<a href="/justificatifs/{{ d['id'] }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</td>
+    <td><span class="statut statut-{{ d['statut'] }}">{{ statuts[d['statut']] }}</span>
+      {% if d['statut'] == 'refusee' and d['commentaire'] %}— « {{ d['commentaire'] }} »{% endif %}</td>
+    <td>{% if d['statut'] == 'en_attente' %}
+      <form method="post" action="{{ url_for('routes.annuler_demande', id=d['id']) }}"><button type="submit">Annuler</button></form>
+    {% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>Aucune demande pour le moment.</p>
+{% endif %}
+<script src="{{ url_for('static', filename='formulaire.js') }}"></script>
+{% endblock %}

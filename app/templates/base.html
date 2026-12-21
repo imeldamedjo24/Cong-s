@@ -16,6 +16,9 @@
     {% endif %}
   </header>
   <main>
+    {% for message in get_flashed_messages() %}
+      <p class="erreur">{{ message }}</p>
+    {% endfor %}
     {% block contenu %}{% endblock %}
   </main>
 </body>

@@ -5,3 +5,14 @@ main { max-width: 50rem; margin: 2rem auto; padding: 0 1rem; }
 .utilisateurs { list-style: none; padding: 0; }
 .utilisateurs li { margin-bottom: 0.5rem; }
 button { padding: 0.4rem 1rem; cursor: pointer; }
+h2 { margin-top: 2rem; }
+.carte { background: #f7fafc; border: 1px solid #cbd5e0; border-radius: 6px; padding: 0.5rem 1rem; }
+.erreur { background: #fed7d7; color: #742a2a; padding: 0.5rem 1rem; border-radius: 4px; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 0.5rem; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
+td form { margin: 0; }
+.statut { padding: 0.1rem 0.5rem; border-radius: 1rem; font-size: 0.9rem; }
+.statut-en_attente { background: #fefcbf; }
+.statut-acceptee { background: #c6f6d5; }
+.statut-refusee { background: #fed7d7; }
+.statut-annulee { background: #e2e8f0; }
