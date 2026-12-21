@@ -4,9 +4,9 @@ Petite application web locale, écrite en Python avec Flask : un salarié demand
 
 ## Fonctionnalités
 
-- Choix de l'utilisateur sur la page d'accueil : **Alice** et **Bruno** (salariés), **Marc** (manager). Pas de mot de passe.
-- **Salarié** : voir ses soldes, déposer une demande, suivre ses statuts, annuler une demande en attente.
-- **Manager** : voir les demandes en attente, ouvrir les justificatifs, accepter ou refuser (avec un commentaire facultatif), consulter l'historique.
+- **Connexion** par e-mail et mot de passe (mots de passe stockés hachés). Chaque utilisateur accède à son propre compte ; l'écran affiché dépend de son rôle.
+- **Salarié** : voir ses soldes, déposer une demande, suivre ses statuts, annuler une demande en attente. Un bandeau indique les demandes acceptées ou refusées depuis sa dernière visite (rien à la toute première connexion).
+- **Manager** : voir les demandes en attente, ouvrir les justificatifs, accepter ou refuser (avec un commentaire facultatif), consulter l'historique. Un message compte les nouvelles demandes depuis sa dernière visite, et chacune porte l'étiquette « Nouveau ».
 - Quatre types de congé : congés payés, RTT, maladie et événement familial.
 - Justificatif (PDF, JPG ou PNG, 5 Mo maximum, message en français au-delà) obligatoire pour la maladie et l'événement familial.
 - Interface entièrement en français.
@@ -41,7 +41,17 @@ pip install -r requirements.txt
 flask --app app run --debug
 ```
 
-Puis ouvrir http://127.0.0.1:5000 dans le navigateur.
+Puis ouvrir http://127.0.0.1:5000 dans le navigateur et se connecter avec l'un des comptes de démonstration :
+
+| Nom   | E-mail             | Mot de passe | Rôle    |
+|-------|--------------------|--------------|---------|
+| Alice | alice@conges.local | alice2026    | salarié |
+| Bruno | bruno@conges.local | bruno2026    | salarié |
+| Marc  | marc@conges.local  | marc2026     | manager |
+
+Ce sont des mots de passe de démonstration, stockés hachés dans la base.
+
+**Mise à jour** : si vous aviez lancé l'ancienne version, supprimez le dossier `instance/` avant de relancer (la base n'a pas les comptes de connexion).
 
 Les données (base SQLite et justificatifs) sont dans le dossier `instance/`, créé au premier lancement. **Pour remettre la démo à zéro**, arrêter l'application et supprimer le dossier `instance/` : il sera recréé avec Alice, Bruno et Marc et des soldes neufs.
 
@@ -61,11 +71,11 @@ app/
   regles.py            règles métier pures (types, jours ouvrés, validation des dates)
   justificatifs.py     contrôle (extension, signature, taille) et enregistrement des fichiers
   demandes.py          accès aux données : création, soldes, annulation, décision
-  auth.py              utilisateur courant et décorateurs de rôle
-  routes.py            les pages (accueil, salarié, manager, téléchargement)
-  templates/           pages HTML (Jinja)
+  auth.py              connexion (vérification du mot de passe), utilisateur courant, décorateurs de rôle
+  routes.py            les pages (connexion, salarié, manager, téléchargement)
+  templates/           pages HTML (Jinja) : connexion.html, salarie.html, manager.html…
   static/              style.css et formulaire.js (affiche le champ justificatif)
-tests/                 tests pytest, un fichier par domaine
+tests/                 tests pytest, un fichier par domaine (dont test_nouveautes.py)
 requirements.txt       flask, pytest
 ```
 
@@ -93,7 +103,8 @@ requirements.txt       flask, pytest
 
 ## Limites et suite
 
-- **Pas de vraie authentification** : on choisit simplement un utilisateur. Convient pour une démo locale uniquement.
+- Pas d'envoi d'e-mails : les nouveautés ne s'affichent que dans l'application.
+- Pas de changement de mot de passe ni d'inscription : les comptes sont ceux de la démo (gestion des comptes prévue avec le rôle administrateur en version 2).
 - La `SECRET_KEY` vaut `"dev"` : à changer avant tout usage hors de la machine locale.
 - Pas de jours fériés ni de demi-journées.
 - Un **rôle administrateur** (gestion des utilisateurs et des soldes) est prévu pour la version 2.
