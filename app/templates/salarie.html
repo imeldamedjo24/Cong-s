@@ -32,7 +32,7 @@
 <table>
   {% for d in demandes %}
   <tr>
-    <td>{{ d['date_debut'][8:10] }}/{{ d['date_debut'][5:7] }}–{{ d['date_fin'][8:10] }}/{{ d['date_fin'][5:7] }}</td>
+    <td>{{ d|periode }}</td>
     <td>{{ d['nb_jours'] }} j</td>
     <td>{{ types[d['type']]['libelle'] }}
       {% if d['justificatif_nom'] %}<a href="/justificatifs/{{ d['id'] }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</td>

@@ -5,7 +5,8 @@ from flask import (Blueprint, abort, current_app, flash, redirect, render_templa
 
 from app.auth import role_requis, utilisateur_courant
 from app.db import get_db
-from app.demandes import annuler, creer_demande, demandes_de, soldes
+from app.demandes import (annuler, creer_demande, decider, demandes_de, demandes_en_attente,
+                          demandes_traitees, get_demande, soldes)
 from app.regles import TYPES, RegleViolee
 
 bp = Blueprint("routes", __name__)
@@ -35,19 +36,19 @@ def deconnexion():
     return redirect(url_for("routes.accueil"))
 
 
-# Vues provisoires, remplacées à la tâche 6.
-@bp.route("/manager")
-@role_requis("manager")
-def manager():
-    return "Espace manager"
-
-
 STATUTS = {
     "en_attente": "⏳ En attente",
     "acceptee": "✅ Acceptée",
     "refusee": "❌ Refusée",
     "annulee": "Annulée",
 }
+
+
+@bp.app_template_filter("periode")
+def periode(demande):
+    """« 12/01–16/01 » à partir des dates ISO de la demande."""
+    debut, fin = demande["date_debut"], demande["date_fin"]
+    return f"{debut[8:10]}/{debut[5:7]}–{fin[8:10]}/{fin[5:7]}"
 
 
 def _page_salarie(statut=200, erreur=None, saisie=None):
@@ -107,5 +108,37 @@ def annuler_demande(id):
     try:
         annuler(get_db(), id, utilisateur_courant()["id"])
     except RegleViolee as erreur:
-        flash(str(erreur))
+        flash(str(erreur), "erreur")
     return redirect(url_for("routes.salarie"))
+
+
+@bp.route("/manager")
+@role_requis("manager")
+def manager():
+    db = get_db()
+    return render_template(
+        "manager.html",
+        types=TYPES,
+        statuts=STATUTS,
+        en_attente=demandes_en_attente(db),
+        traitees=demandes_traitees(db),
+    )
+
+
+@bp.route("/demandes/<int:id>/decider", methods=["POST"])
+@role_requis("manager")
+def decider_demande(id):
+    if get_demande(get_db(), id) is None:
+        abort(404)
+    decision = request.form.get("decision")
+    if decision not in ("accepter", "refuser"):
+        flash("Décision invalide.", "erreur")
+        return redirect(url_for("routes.manager"))
+    commentaire = request.form.get("commentaire", "").strip() or None
+    try:
+        decider(get_db(), id, decision == "accepter", commentaire)
+    except RegleViolee as erreur:
+        flash(str(erreur), "erreur")
+    else:
+        flash("Demande acceptée." if decision == "accepter" else "Demande refusée.", "succes")
+    return redirect(url_for("routes.manager"))

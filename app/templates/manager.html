@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block contenu %}
+<h2>Demandes en attente</h2>
+{% if en_attente %}
+<table>
+  {% for d in en_attente %}
+  <tr>
+    <td>{{ d['nom'] }}</td>
+    <td>{{ d|periode }}</td>
+    <td>{{ d['nb_jours'] }} j</td>
+    <td>{{ types[d['type']]['libelle'] }}
+      {% if d['justificatif_nom'] %}<a href="/justificatifs/{{ d['id'] }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}
+      {% if d['motif'] %}<br><small>{{ d['motif'] }}</small>{% endif %}</td>
+    <td>
+      <form method="post" action="/demandes/{{ d['id'] }}/decider">
+        <input type="text" name="commentaire" placeholder="Commentaire (optionnel)" aria-label="Commentaire (optionnel)">
+        <button type="submit" name="decision" value="accepter">Accepter</button>
+        <button type="submit" name="decision" value="refuser">Refuser</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>Aucune demande en attente.</p>
+{% endif %}
+
+<h2>Historique (demandes traitées)</h2>
+{% if traitees %}
+<table>
+  {% for d in traitees %}
+  <tr>
+    <td>{{ d['nom'] }}</td>
+    <td>{{ d|periode }}</td>
+    <td>{{ d['nb_jours'] }} j</td>
+    <td>{{ types[d['type']]['libelle'] }}
+      {% if d['justificatif_nom'] %}<a href="/justificatifs/{{ d['id'] }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</td>
+    <td><span class="statut statut-{{ d['statut'] }}">{{ statuts[d['statut']] }}</span>
+      {% if d['commentaire'] %}— « {{ d['commentaire'] }} »{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>Aucune demande traitée.</p>
+{% endif %}
+{% endblock %}
