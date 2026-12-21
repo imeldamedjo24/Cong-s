@@ -42,7 +42,7 @@ def test_maladie_sans_fichier_refusee_et_formulaire_rempli(alice):
     )
     assert reponse.status_code == 400
     html = reponse.get_data(as_text=True)
-    assert "justificatif" in html.lower()
+    assert "Une pièce justificative est obligatoire pour ce type de congé." in html
     assert 'value="2026-01-06"' in html
     assert 'value="2026-01-07"' in html
 
@@ -83,6 +83,16 @@ def test_annulation_impossible_affiche_un_message(alice):
     reponse = alice.post("/demandes/1/annuler", follow_redirects=True)
     assert reponse.status_code == 200
     assert "Seule une de vos demandes en attente" in reponse.get_data(as_text=True)
+
+
+def test_annulation_par_un_autre_salarie_refusee(app, alice):
+    alice.post("/salarie/demandes", data=demande())
+    bruno = app.test_client()
+    connecter(bruno, "Bruno")
+    reponse = bruno.post("/demandes/1/annuler", follow_redirects=True)
+    assert reponse.status_code == 200
+    assert "Seule une de vos demandes en attente" in reponse.get_data(as_text=True)
+    assert "En attente" in alice.get("/salarie").get_data(as_text=True)
 
 
 def test_manager_recoit_403(client):
