@@ -1,0 +1,141 @@
+"""Accès aux données des demandes et application des règles métier."""
+import sqlite3
+from datetime import date, datetime
+
+from app.justificatifs import enregistrer
+from app.regles import TYPES, RegleViolee, chevauche, verifier_dates
+
+
+def get_demande(db, demande_id):
+    return db.execute("SELECT * FROM demandes WHERE id = ?", (demande_id,)).fetchone()
+
+
+def _jours_en_attente(db, utilisateur_id, type_):
+    ligne = db.execute(
+        "SELECT COALESCE(SUM(nb_jours), 0) FROM demandes "
+        "WHERE utilisateur_id = ? AND type = ? AND statut = 'en_attente'",
+        (utilisateur_id, type_),
+    ).fetchone()
+    return ligne[0]
+
+
+def _solde(db, utilisateur_id, type_):
+    colonne = TYPES[type_]["solde"]  # nom de colonne issu de TYPES, jamais de l'utilisateur
+    ligne = db.execute(
+        f"SELECT {colonne} FROM utilisateurs WHERE id = ?", (utilisateur_id,)
+    ).fetchone()
+    return ligne[0]
+
+
+def soldes(db, utilisateur_id):
+    """Solde enregistré et jours en attente pour chaque type qui a un solde."""
+    return {
+        type_: {
+            "solde": _solde(db, utilisateur_id, type_),
+            "en_attente": _jours_en_attente(db, utilisateur_id, type_),
+        }
+        for type_, infos in TYPES.items()
+        if infos["solde"]
+    }
+
+
+def creer_demande(db, utilisateur_id, type_, debut, fin, motif, fichier,
+                  dossier_uploads, aujourd_hui):
+    nb_jours = verifier_dates(type_, debut, fin, aujourd_hui)
+
+    existantes = db.execute(
+        "SELECT date_debut, date_fin FROM demandes "
+        "WHERE utilisateur_id = ? AND statut IN ('en_attente', 'acceptee')",
+        (utilisateur_id,),
+    ).fetchall()
+    periodes = [
+        (date.fromisoformat(d["date_debut"]), date.fromisoformat(d["date_fin"]))
+        for d in existantes
+    ]
+    if chevauche(debut, fin, periodes):
+        raise RegleViolee("Cette période chevauche une autre demande.")
+
+    if TYPES[type_]["solde"]:
+        disponible = _solde(db, utilisateur_id, type_) - _jours_en_attente(
+            db, utilisateur_id, type_
+        )
+        if nb_jours > disponible:
+            raise RegleViolee(
+                f"Solde insuffisant : il vous reste {disponible} jour(s) disponible(s)."
+            )
+
+    chemin = nom_fichier = None
+    if TYPES[type_]["justificatif"]:
+        nom, contenu = fichier if fichier else ("", b"")
+        chemin, nom_fichier = enregistrer(dossier_uploads, nom, contenu)
+
+    curseur = db.execute(
+        "INSERT INTO demandes (utilisateur_id, type, date_debut, date_fin, nb_jours, "
+        "motif, statut, justificatif_chemin, justificatif_nom, cree_le) "
+        "VALUES (?, ?, ?, ?, ?, ?, 'en_attente', ?, ?, ?)",
+        (utilisateur_id, type_, debut.isoformat(), fin.isoformat(), nb_jours, motif,
+         chemin, nom_fichier, datetime.now().isoformat(timespec="seconds")),
+    )
+    db.commit()
+    return curseur.lastrowid
+
+
+def demandes_de(db, utilisateur_id):
+    return db.execute(
+        "SELECT * FROM demandes WHERE utilisateur_id = ? ORDER BY cree_le DESC, id DESC",
+        (utilisateur_id,),
+    ).fetchall()
+
+
+def _demandes_avec_nom(db, condition, ordre):
+    return db.execute(
+        "SELECT demandes.*, utilisateurs.nom FROM demandes "
+        "JOIN utilisateurs ON utilisateurs.id = demandes.utilisateur_id "
+        f"WHERE {condition} ORDER BY {ordre}"
+    ).fetchall()
+
+
+def demandes_en_attente(db):
+    return _demandes_avec_nom(db, "demandes.statut = 'en_attente'", "demandes.cree_le, demandes.id")
+
+
+def demandes_traitees(db):
+    return _demandes_avec_nom(
+        db, "demandes.statut != 'en_attente'", "demandes.cree_le DESC, demandes.id DESC"
+    )
+
+
+def annuler(db, demande_id, utilisateur_id):
+    curseur = db.execute(
+        "UPDATE demandes SET statut = 'annulee' "
+        "WHERE id = ? AND utilisateur_id = ? AND statut = 'en_attente'",
+        (demande_id, utilisateur_id),
+    )
+    db.commit()
+    if curseur.rowcount != 1:
+        raise RegleViolee("Seule une de vos demandes en attente peut être annulée.")
+
+
+def decider(db, demande_id, accepter, commentaire):
+    demande = get_demande(db, demande_id)
+    if demande is None:
+        raise RegleViolee("Demande introuvable.")
+    statut = "acceptee" if accepter else "refusee"
+    try:
+        curseur = db.execute(
+            "UPDATE demandes SET statut = ?, commentaire = ? "
+            "WHERE id = ? AND statut = 'en_attente'",
+            (statut, commentaire, demande_id),
+        )
+        if curseur.rowcount != 1:
+            raise RegleViolee("Cette demande a déjà été traitée.")
+        colonne = TYPES[demande["type"]]["solde"]
+        if accepter and colonne:
+            db.execute(
+                f"UPDATE utilisateurs SET {colonne} = {colonne} - ? WHERE id = ?",
+                (demande["nb_jours"], demande["utilisateur_id"]),
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
