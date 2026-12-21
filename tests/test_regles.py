@@ -76,3 +76,9 @@ def test_chevauche_periodes_qui_se_touchent():
 
 def test_chevauche_aucune_autre_periode():
     assert chevauche(date(2027, 2, 1), date(2027, 2, 5), []) is False
+
+
+def test_jours_ouvres_pas_de_depassement_en_fin_de_calendrier():
+    dernier = date(9999, 12, 31)  # un vendredi
+    assert jours_ouvres(dernier, dernier) == 1
+    assert jours_ouvres(date(9999, 12, 30), dernier) == 2

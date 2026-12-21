@@ -36,6 +36,26 @@ def deconnexion():
     return redirect(url_for("routes.accueil"))
 
 
+def _page_erreur(message, statut):
+    return render_template("erreur.html", message=message), statut
+
+
+@bp.app_errorhandler(403)
+def acces_interdit(_erreur):
+    return _page_erreur("Accès interdit : cette page n'est pas accessible avec votre rôle.", 403)
+
+
+@bp.app_errorhandler(404)
+def page_introuvable(_erreur):
+    return _page_erreur("Page introuvable.", 404)
+
+
+@bp.app_errorhandler(413)
+def requete_trop_grosse(_erreur):
+    flash("Le fichier dépasse 5 Mo.", "erreur")
+    return redirect(url_for("routes.salarie"))
+
+
 STATUTS = {
     "en_attente": "⏳ En attente",
     "acceptee": "✅ Acceptée",
@@ -99,6 +119,7 @@ def nouvelle_demande():
         )
     except RegleViolee as erreur:
         return _page_salarie(400, str(erreur), saisie)
+    flash("Demande envoyée.", "succes")
     return redirect(url_for("routes.salarie"))
 
 
@@ -109,6 +130,8 @@ def annuler_demande(id):
         annuler(get_db(), id, utilisateur_courant()["id"])
     except RegleViolee as erreur:
         flash(str(erreur), "erreur")
+    else:
+        flash("Demande annulée.", "succes")
     return redirect(url_for("routes.salarie"))
 
 

@@ -39,13 +39,10 @@ class RegleViolee(Exception):
 
 def jours_ouvres(debut: date, fin: date) -> int:
     """Nombre de jours du lundi au vendredi entre debut et fin, bornes incluses."""
-    total = 0
-    jour = debut
-    while jour <= fin:
-        if jour.weekday() < 5:
-            total += 1
-        jour += timedelta(days=1)
-    return total
+    return sum(
+        1 for i in range((fin - debut).days + 1)
+        if (debut + timedelta(days=i)).weekday() < 5
+    )
 
 
 def verifier_dates(type_: str, debut: date, fin: date, aujourd_hui: date) -> int:

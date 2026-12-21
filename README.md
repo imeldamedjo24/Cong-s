@@ -8,7 +8,7 @@ Petite application web locale, écrite en Python avec Flask : un salarié demand
 - **Salarié** : voir ses soldes, déposer une demande, suivre ses statuts, annuler une demande en attente.
 - **Manager** : voir les demandes en attente, ouvrir les justificatifs, accepter ou refuser (avec un commentaire facultatif), consulter l'historique.
 - Quatre types de congé : congés payés, RTT, maladie et événement familial.
-- Justificatif (PDF, JPG ou PNG, 5 Mo maximum) obligatoire pour la maladie et l'événement familial.
+- Justificatif (PDF, JPG ou PNG, 5 Mo maximum, message en français au-delà) obligatoire pour la maladie et l'événement familial.
 - Interface entièrement en français.
 
 ## Installation
@@ -18,10 +18,12 @@ Prérequis : Python 3.11 ou plus récent.
 **Windows (PowerShell)**
 
 ```powershell
-python -m venv .venv
+python -m venv .venv   # (ou `py -m venv .venv` si la commande `python` est introuvable)
 .venv\Scripts\activate
 pip install -r requirements.txt
 ```
+
+Dans VS Code, sélectionner l'interpréteur `.venv` : Ctrl+Shift+P → « Python: Select Interpreter ».
 
 Si PowerShell refuse d'activer l'environnement, lancer une fois `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
@@ -72,8 +74,9 @@ requirements.txt       flask, pytest
 - Soldes initiaux par salarié : 25 jours de congés payés et 10 jours de RTT.
 - Seuls les jours du lundi au vendredi sont comptés.
 - La date de fin ne peut pas précéder la date de début, et la période doit contenir au moins un jour ouvré.
-- Congés payés et RTT : pas de début dans le passé, solde suffisant, pas de chevauchement avec une autre demande.
+- Congés payés et RTT : pas de début dans le passé, solde suffisant.
 - Maladie et événement familial : pas de solde, dates passées autorisées, justificatif obligatoire.
+- Aucune demande ne peut chevaucher une autre demande en attente ou acceptée.
 - Seul le salarié peut annuler sa demande, et seulement tant qu'elle est en attente.
 - Une demande déjà traitée ne peut plus être acceptée ou refusée (pas de double débit).
 - Les demandes ne sont jamais supprimées (statuts : en attente, acceptée, refusée, annulée).

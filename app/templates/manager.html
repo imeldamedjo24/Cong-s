@@ -12,7 +12,7 @@
       {% if d['justificatif_nom'] %}<a href="{{ url_for('routes.justificatif', id=d['id']) }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}
       {% if d['motif'] %}<br><small>{{ d['motif'] }}</small>{% endif %}</td>
     <td>
-      <form method="post" action="/demandes/{{ d['id'] }}/decider">
+      <form method="post" action="{{ url_for('routes.decider_demande', id=d['id']) }}">
         <input type="text" name="commentaire" placeholder="Commentaire (optionnel)" aria-label="Commentaire (optionnel)">
         <button type="submit" name="decision" value="accepter">Accepter</button>
         <button type="submit" name="decision" value="refuser">Refuser</button>

@@ -5,7 +5,8 @@ from flask import Flask
 from app import db, routes
 from app.auth import utilisateur_courant
 
-TAILLE_MAX_REQUETE = 6 * 1024 * 1024  # 6 Mo
+# Limite large : les fichiers de 5 à 16 Mo arrivent jusqu'au message « dépasse 5 Mo ».
+TAILLE_MAX_REQUETE = 16 * 1024 * 1024  # 16 Mo
 
 
 def create_app(config=None):

@@ -37,7 +37,7 @@
     <td>{{ types[d['type']]['libelle'] }}
       {% if d['justificatif_nom'] %}<a href="{{ url_for('routes.justificatif', id=d['id']) }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</td>
     <td><span class="statut statut-{{ d['statut'] }}">{{ statuts[d['statut']] }}</span>
-      {% if d['statut'] == 'refusee' and d['commentaire'] %}— « {{ d['commentaire'] }} »{% endif %}</td>
+      {% if d['commentaire'] %}— « {{ d['commentaire'] }} »{% endif %}</td>
     <td>{% if d['statut'] == 'en_attente' %}
       <form method="post" action="{{ url_for('routes.annuler_demande', id=d['id']) }}"><button type="submit">Annuler</button></form>
     {% endif %}</td>
