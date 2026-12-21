@@ -9,7 +9,7 @@
     <td>{{ d|periode }}</td>
     <td>{{ d['nb_jours'] }} j</td>
     <td>{{ types[d['type']]['libelle'] }}
-      {% if d['justificatif_nom'] %}<a href="/justificatifs/{{ d['id'] }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}
+      {% if d['justificatif_nom'] %}<a href="{{ url_for('routes.justificatif', id=d['id']) }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}
       {% if d['motif'] %}<br><small>{{ d['motif'] }}</small>{% endif %}</td>
     <td>
       <form method="post" action="/demandes/{{ d['id'] }}/decider">
@@ -34,7 +34,7 @@
     <td>{{ d|periode }}</td>
     <td>{{ d['nb_jours'] }} j</td>
     <td>{{ types[d['type']]['libelle'] }}
-      {% if d['justificatif_nom'] %}<a href="/justificatifs/{{ d['id'] }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</td>
+      {% if d['justificatif_nom'] %}<a href="{{ url_for('routes.justificatif', id=d['id']) }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</td>
     <td><span class="statut statut-{{ d['statut'] }}">{{ statuts[d['statut']] }}</span>
       {% if d['commentaire'] %}— « {{ d['commentaire'] }} »{% endif %}</td>
   </tr>

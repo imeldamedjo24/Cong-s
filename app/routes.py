@@ -1,9 +1,9 @@
 from datetime import date
 
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
-                   request, session, url_for)
+                   request, send_from_directory, session, url_for)
 
-from app.auth import role_requis, utilisateur_courant
+from app.auth import connexion_requise, role_requis, utilisateur_courant
 from app.db import get_db
 from app.demandes import (annuler, creer_demande, decider, demandes_de, demandes_en_attente,
                           demandes_traitees, get_demande, soldes)
@@ -142,3 +142,18 @@ def decider_demande(id):
     else:
         flash("Demande acceptée." if decision == "accepter" else "Demande refusée.", "succes")
     return redirect(url_for("routes.manager"))
+
+
+@bp.route("/justificatifs/<int:id>")
+@connexion_requise
+def justificatif(id):
+    demande = get_demande(get_db(), id)
+    if demande is None or not demande["justificatif_chemin"]:
+        abort(404)
+    utilisateur = utilisateur_courant()
+    if utilisateur["role"] != "manager" and utilisateur["id"] != demande["utilisateur_id"]:
+        abort(403)
+    return send_from_directory(
+        current_app.config["UPLOAD_FOLDER"], demande["justificatif_chemin"],
+        download_name=demande["justificatif_nom"],
+    )

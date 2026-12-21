@@ -35,7 +35,7 @@
     <td>{{ d|periode }}</td>
     <td>{{ d['nb_jours'] }} j</td>
     <td>{{ types[d['type']]['libelle'] }}
-      {% if d['justificatif_nom'] %}<a href="/justificatifs/{{ d['id'] }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</td>
+      {% if d['justificatif_nom'] %}<a href="{{ url_for('routes.justificatif', id=d['id']) }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</td>
     <td><span class="statut statut-{{ d['statut'] }}">{{ statuts[d['statut']] }}</span>
       {% if d['statut'] == 'refusee' and d['commentaire'] %}— « {{ d['commentaire'] }} »{% endif %}</td>
     <td>{% if d['statut'] == 'en_attente' %}
