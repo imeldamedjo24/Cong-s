@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% block contenu %}
+{% for d in decisions %}
+<p class="{{ 'succes' if d['statut'] == 'acceptee' else 'erreur' }}">Votre demande du {{ d|periode }} ({{ types[d['type']]['libelle'] }}) a été {{ 'acceptée' if d['statut'] == 'acceptee' else 'refusée' }}.</p>
+{% endfor %}
 <p class="soldes">Soldes :
   {% for type_, s in soldes.items() %}
     {{ types[type_]['libelle'] }} {{ s['solde'] }} j{% if s['en_attente'] %} (dont {{ s['en_attente'] }} j en attente){% endif %}{% if not loop.last %} ·{% endif %}

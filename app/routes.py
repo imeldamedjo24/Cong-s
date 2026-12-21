@@ -7,7 +7,8 @@ from app.auth import (connexion_requise, role_requis, utilisateur_courant,
                       verifier_identifiants)
 from app.db import get_db
 from app.demandes import (annuler, creer_demande, decider, demandes_de, demandes_en_attente,
-                          demandes_traitees, get_demande, soldes)
+                          decisions_depuis, demandes_traitees, get_demande,
+                          ids_nouvelles_demandes, marquer_visite, soldes)
 from app.regles import TYPES, RegleViolee
 
 bp = Blueprint("routes", __name__)
@@ -80,15 +81,21 @@ def periode(demande):
     return f"{debut[8:10]}/{debut[5:7]}–{fin[8:10]}/{fin[5:7]}"
 
 
-def _page_salarie(statut=200, erreur=None, saisie=None):
+def _page_salarie(statut=200, erreur=None, saisie=None, visite=False):
+    """`visite=True` pour un vrai affichage (GET) : bandeaux de décisions puis visite notée."""
     db = get_db()
-    uid = utilisateur_courant()["id"]
+    utilisateur = utilisateur_courant()
+    uid = utilisateur["id"]
+    decisions = decisions_depuis(db, uid, utilisateur["derniere_visite"]) if visite else []
+    if visite:
+        marquer_visite(db, uid)
     return render_template(
         "salarie.html",
         types=TYPES,
         statuts=STATUTS,
         soldes=soldes(db, uid),
         demandes=demandes_de(db, uid),
+        decisions=decisions,
         erreur=erreur,
         saisie=saisie or {},
     ), statut
@@ -97,7 +104,7 @@ def _page_salarie(statut=200, erreur=None, saisie=None):
 @bp.route("/salarie")
 @role_requis("salarie")
 def salarie():
-    return _page_salarie()
+    return _page_salarie(visite=True)
 
 
 @bp.route("/salarie/demandes", methods=["POST"])
@@ -148,8 +155,12 @@ def annuler_demande(id):
 @role_requis("manager")
 def manager():
     db = get_db()
+    utilisateur = utilisateur_courant()
+    nouvelles = ids_nouvelles_demandes(db, utilisateur["derniere_visite"])
+    marquer_visite(db, utilisateur["id"])
     return render_template(
         "manager.html",
+        nouvelles=nouvelles,
         types=TYPES,
         statuts=STATUTS,
         en_attente=demandes_en_attente(db),

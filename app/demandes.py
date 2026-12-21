@@ -6,6 +6,11 @@ from app.justificatifs import enregistrer
 from app.regles import TYPES, RegleViolee, chevauche, verifier_dates
 
 
+def horodatage():
+    """Instant présent au format ISO, à la microseconde (triable comme du texte)."""
+    return datetime.now().isoformat(timespec="microseconds")
+
+
 def get_demande(db, demande_id):
     return db.execute("SELECT * FROM demandes WHERE id = ?", (demande_id,)).fetchone()
 
@@ -75,7 +80,7 @@ def creer_demande(db, utilisateur_id, type_, debut, fin, motif, fichier,
             "motif, statut, justificatif_chemin, justificatif_nom, cree_le) "
             "VALUES (?, ?, ?, ?, ?, ?, 'en_attente', ?, ?, ?)",
             (utilisateur_id, type_, debut.isoformat(), fin.isoformat(), nb_jours, motif,
-             chemin, nom_fichier, datetime.now().isoformat(timespec="seconds")),
+             chemin, nom_fichier, horodatage()),
         )
         db.commit()
     except Exception:
@@ -129,9 +134,9 @@ def decider(db, demande_id, accepter, commentaire):
     statut = "acceptee" if accepter else "refusee"
     try:
         curseur = db.execute(
-            "UPDATE demandes SET statut = ?, commentaire = ? "
+            "UPDATE demandes SET statut = ?, commentaire = ?, decide_le = ? "
             "WHERE id = ? AND statut = 'en_attente'",
-            (statut, commentaire, demande_id),
+            (statut, commentaire, horodatage(), demande_id),
         )
         if curseur.rowcount != 1:
             raise RegleViolee("Cette demande a déjà été traitée.")
@@ -145,3 +150,31 @@ def decider(db, demande_id, accepter, commentaire):
     except Exception:
         db.rollback()
         raise
+
+
+def ids_nouvelles_demandes(db, depuis):
+    """Ids des demandes en attente créées après `depuis` (toutes si None)."""
+    lignes = db.execute(
+        "SELECT id FROM demandes WHERE statut = 'en_attente' AND (? IS NULL OR cree_le > ?)",
+        (depuis, depuis),
+    ).fetchall()
+    return {ligne["id"] for ligne in lignes}
+
+
+def decisions_depuis(db, utilisateur_id, depuis):
+    """Demandes de l'utilisateur acceptées ou refusées après `depuis` (rien si None)."""
+    if depuis is None:
+        return []
+    return db.execute(
+        "SELECT * FROM demandes WHERE utilisateur_id = ? "
+        "AND statut IN ('acceptee', 'refusee') AND decide_le > ? ORDER BY decide_le",
+        (utilisateur_id, depuis),
+    ).fetchall()
+
+
+def marquer_visite(db, utilisateur_id):
+    db.execute(
+        "UPDATE utilisateurs SET derniere_visite = ? WHERE id = ?",
+        (horodatage(), utilisateur_id),
+    )
+    db.commit()

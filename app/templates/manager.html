@@ -1,11 +1,14 @@
 {% extends "base.html" %}
 {% block contenu %}
+{% if nouvelles %}
+<p class="info">{{ nouvelles|length }} nouvelle{{ 's' if nouvelles|length > 1 }} demande{{ 's' if nouvelles|length > 1 }} depuis votre dernière visite.</p>
+{% endif %}
 <h2>Demandes en attente</h2>
 {% if en_attente %}
 <table>
   {% for d in en_attente %}
   <tr>
-    <td>{{ d['nom'] }}</td>
+    <td>{{ d['nom'] }}{% if d['id'] in nouvelles %} <span class="badge">Nouveau</span>{% endif %}</td>
     <td>{{ d|periode }}</td>
     <td>{{ d['nb_jours'] }} j</td>
     <td>{{ types[d['type']]['libelle'] }}

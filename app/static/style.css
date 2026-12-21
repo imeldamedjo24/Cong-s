@@ -17,3 +17,5 @@ td form { margin: 0; }
 .statut-refusee { background: #fed7d7; }
 .statut-annulee { background: #e2e8f0; }
 .succes { background: #c6f6d5; color: #22543d; padding: 0.5rem 1rem; border-radius: 4px; }
+.info { background: #bee3f8; color: #2a4365; padding: 0.5rem 1rem; border-radius: 4px; }
+.badge { background: #2b6cb0; color: #fff; font-size: 0.75rem; padding: 0.1rem 0.4rem; border-radius: 4px; }
