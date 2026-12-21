@@ -1,6 +1,7 @@
 from datetime import date
 
 from app.db import get_db
+from app.demandes import marquer_visite
 from tests.conftest import connecter
 
 AUJOURD_HUI = date(2026, 1, 5)
@@ -22,7 +23,7 @@ def test_manager_premiere_visite_toutes_nouvelles(app, client):
     connecter(client, "Marc")
     html = client.get("/manager").get_data(as_text=True)
     assert "2 nouvelles demandes depuis votre dernière visite." in html
-    assert html.count("Nouveau") == 2
+    assert html.count('class="badge"') == 2
 
 
 def test_manager_deuxieme_visite_zero(app, client):
@@ -31,7 +32,7 @@ def test_manager_deuxieme_visite_zero(app, client):
     client.get("/manager")
     html = client.get("/manager").get_data(as_text=True)
     assert "depuis votre dernière visite" not in html
-    assert "Nouveau" not in html
+    assert 'class="badge"' not in html
 
 
 def test_nouvelle_demande_apres_visite_comptee_et_etiquetee(app, client):
@@ -43,7 +44,7 @@ def test_nouvelle_demande_apres_visite_comptee_et_etiquetee(app, client):
     connecter(client, "Marc")
     html = client.get("/manager").get_data(as_text=True)
     assert "1 nouvelle demande depuis votre dernière visite." in html
-    assert html.count("Nouveau") == 1
+    assert html.count('class="badge"') == 1
 
 
 def test_pluriel(app, client):
@@ -58,7 +59,9 @@ def test_salarie_premiere_visite_pas_de_bandeau(app, client):
     connecter(client, "Alice")
     reponse = client.get("/salarie")
     assert reponse.status_code == 200
-    assert "a été acceptée" not in reponse.get_data(as_text=True)
+    html = reponse.get_data(as_text=True)
+    assert "Votre demande du" not in html
+    assert "a été acceptée" not in html
 
 
 def decider(client, decision):
@@ -98,3 +101,11 @@ def test_decide_le_renseigne(app, client):
     decider(client, "accepter")
     with app.app_context():
         assert get_db().execute("SELECT decide_le FROM demandes").fetchone()[0] is not None
+
+
+def test_marquer_visite_enregistre_l_instant_donne(app):
+    with app.app_context():
+        db = get_db()
+        marquer_visite(db, 1, "2026-01-05T10:00:00.000001")
+        ligne = db.execute("SELECT derniere_visite FROM utilisateurs WHERE id = 1").fetchone()
+        assert ligne[0] == "2026-01-05T10:00:00.000001"

@@ -8,7 +8,7 @@ from app.auth import (connexion_requise, role_requis, utilisateur_courant,
 from app.db import get_db
 from app.demandes import (annuler, creer_demande, decider, demandes_de, demandes_en_attente,
                           decisions_depuis, demandes_traitees, get_demande,
-                          ids_nouvelles_demandes, marquer_visite, soldes)
+                          horodatage, ids_nouvelles_demandes, marquer_visite, soldes)
 from app.regles import TYPES, RegleViolee
 
 bp = Blueprint("routes", __name__)
@@ -86,9 +86,10 @@ def _page_salarie(statut=200, erreur=None, saisie=None, visite=False):
     db = get_db()
     utilisateur = utilisateur_courant()
     uid = utilisateur["id"]
+    maintenant = horodatage()  # pris avant le calcul : aucune décision ne peut passer entre les deux
     decisions = decisions_depuis(db, uid, utilisateur["derniere_visite"]) if visite else []
     if visite:
-        marquer_visite(db, uid)
+        marquer_visite(db, uid, maintenant)
     return render_template(
         "salarie.html",
         types=TYPES,
@@ -156,8 +157,9 @@ def annuler_demande(id):
 def manager():
     db = get_db()
     utilisateur = utilisateur_courant()
+    maintenant = horodatage()  # pris avant le calcul : aucune demande ne peut passer entre les deux
     nouvelles = ids_nouvelles_demandes(db, utilisateur["derniere_visite"])
-    marquer_visite(db, utilisateur["id"])
+    marquer_visite(db, utilisateur["id"], maintenant)
     return render_template(
         "manager.html",
         nouvelles=nouvelles,

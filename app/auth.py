@@ -1,9 +1,12 @@
 from functools import wraps
 
 from flask import abort, redirect, session, url_for
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.db import get_db
+
+# Hachage factice : sert à dépenser le même temps de calcul quand l'e-mail est inconnu.
+HASH_FACTICE = generate_password_hash("mot de passe factice")
 
 
 def utilisateur_courant():
@@ -21,9 +24,12 @@ def verifier_identifiants(email, mot_de_passe):
     utilisateur = get_db().execute(
         "SELECT * FROM utilisateurs WHERE email = ?", (email.strip().lower(),)
     ).fetchone()
-    if utilisateur is None or not check_password_hash(
-        utilisateur["mot_de_passe_hash"], mot_de_passe
-    ):
+    if utilisateur is None:
+        # On vérifie quand même un hachage factice, pour que la durée de la
+        # réponse ne révèle pas si l'e-mail existe.
+        check_password_hash(HASH_FACTICE, mot_de_passe)
+        return None
+    if not check_password_hash(utilisateur["mot_de_passe_hash"], mot_de_passe):
         return None
     return utilisateur
 

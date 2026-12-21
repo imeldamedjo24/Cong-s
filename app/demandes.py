@@ -172,9 +172,10 @@ def decisions_depuis(db, utilisateur_id, depuis):
     ).fetchall()
 
 
-def marquer_visite(db, utilisateur_id):
+def marquer_visite(db, utilisateur_id, maintenant):
+    """Enregistre `maintenant` (pris avant le calcul des nouveautés) comme dernière visite."""
     db.execute(
         "UPDATE utilisateurs SET derniere_visite = ? WHERE id = ?",
-        (horodatage(), utilisateur_id),
+        (maintenant, utilisateur_id),
     )
     db.commit()
