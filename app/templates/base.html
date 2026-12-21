@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titre %}Demandes de congés{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header>
+    {% if utilisateur %}
+      <span>Bonjour {{ utilisateur['nom'] }}</span>
+      <a href="{{ url_for('routes.deconnexion') }}">Changer d'utilisateur</a>
+    {% else %}
+      <span>Demandes de congés</span>
+    {% endif %}
+  </header>
+  <main>
+    {% block contenu %}{% endblock %}
+  </main>
+</body>
+</html>

@@ -1,0 +1,32 @@
+import os
+
+from flask import Flask
+
+from app import db, routes
+from app.auth import utilisateur_courant
+
+TAILLE_MAX_REQUETE = 6 * 1024 * 1024  # 6 Mo
+
+
+def create_app(config=None):
+    app = Flask(__name__, instance_relative_config=True)
+    app.config.from_mapping(
+        SECRET_KEY="dev",
+        DATABASE=os.path.join(app.instance_path, "conges.db"),
+        UPLOAD_FOLDER=os.path.join(app.instance_path, "uploads"),
+        MAX_CONTENT_LENGTH=TAILLE_MAX_REQUETE,
+    )
+    if config:
+        app.config.update(config)
+
+    os.makedirs(app.instance_path, exist_ok=True)
+    os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+
+    app.teardown_appcontext(db.close_db)
+    app.register_blueprint(routes.bp)
+    app.context_processor(lambda: {"utilisateur": utilisateur_courant()})
+
+    with app.app_context():
+        db.init_db()
+
+    return app

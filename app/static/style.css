@@ -1,0 +1,7 @@
+body { font-family: sans-serif; margin: 0; color: #222; }
+header { display: flex; justify-content: space-between; padding: 1rem 2rem; background: #2c5282; color: white; }
+header a { color: white; }
+main { max-width: 50rem; margin: 2rem auto; padding: 0 1rem; }
+.utilisateurs { list-style: none; padding: 0; }
+.utilisateurs li { margin-bottom: 0.5rem; }
+button { padding: 0.4rem 1rem; cursor: pointer; }
