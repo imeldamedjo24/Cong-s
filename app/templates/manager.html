@@ -1,49 +1,53 @@
 {% extends "base.html" %}
+{% block titre %}Demandes de l'équipe{% endblock %}
 {% block contenu %}
 {% if nouvelles %}
 <p class="info">{{ nouvelles|length }} nouvelle{{ 's' if nouvelles|length > 1 }} demande{{ 's' if nouvelles|length > 1 }} depuis votre dernière visite.</p>
 {% endif %}
-<h2>Demandes en attente</h2>
+
+<h1>Demandes de l'équipe</h1>
+
+<h2>En attente de votre décision</h2>
 {% if en_attente %}
-<table>
+<ul class="demandes">
   {% for d in en_attente %}
-  <tr>
-    <td>{{ d['nom'] }}{% if d['id'] in nouvelles %} <span class="badge">Nouveau</span>{% endif %}</td>
-    <td>{{ d|periode }}</td>
-    <td>{{ d['nb_jours'] }} j</td>
-    <td>{{ types[d['type']]['libelle'] }}
-      {% if d['justificatif_nom'] %}<a href="{{ url_for('routes.justificatif', id=d['id']) }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}
-      {% if d['motif'] %}<br><small>{{ d['motif'] }}</small>{% endif %}</td>
-    <td>
-      <form method="post" action="{{ url_for('routes.decider_demande', id=d['id']) }}">
-        <input type="text" name="commentaire" placeholder="Commentaire (optionnel)" aria-label="Commentaire (optionnel)">
-        <button type="submit" name="decision" value="accepter">Accepter</button>
-        <button type="submit" name="decision" value="refuser">Refuser</button>
-      </form>
-    </td>
-  </tr>
+  <li class="demande type-{{ d['type'] }}">
+    <div class="duree">{{ d['nb_jours'] }} j</div>
+    <div class="corps">
+      <p class="titre">{{ d['nom'] }}{% if d['id'] in nouvelles %} <span class="badge">Nouveau</span>{% endif %}</p>
+      <p class="meta">{{ types[d['type']]['libelle'] }}, {{ d|periode }}
+        {% if d['justificatif_nom'] %} — <a href="{{ url_for('routes.justificatif', id=d['id']) }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</p>
+      {% if d['motif'] %}<p class="commentaire">{{ d['motif'] }}</p>{% endif %}
+    </div>
+    <form class="decision" method="post" action="{{ url_for('routes.decider_demande', id=d['id']) }}">
+      <input type="text" name="commentaire" placeholder="Commentaire" aria-label="Commentaire (facultatif)">
+      <button type="submit" name="decision" value="accepter" class="accepter">Accepter</button>
+      <button type="submit" name="decision" value="refuser" class="refuser">Refuser</button>
+    </form>
+  </li>
   {% endfor %}
-</table>
+</ul>
 {% else %}
-<p>Aucune demande en attente.</p>
+<p class="vide">Aucune demande en attente.</p>
 {% endif %}
 
-<h2>Historique (demandes traitées)</h2>
+<h2>Historique</h2>
 {% if traitees %}
-<table>
+<ul class="demandes">
   {% for d in traitees %}
-  <tr>
-    <td>{{ d['nom'] }}</td>
-    <td>{{ d|periode }}</td>
-    <td>{{ d['nb_jours'] }} j</td>
-    <td>{{ types[d['type']]['libelle'] }}
-      {% if d['justificatif_nom'] %}<a href="{{ url_for('routes.justificatif', id=d['id']) }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</td>
-    <td><span class="statut statut-{{ d['statut'] }}">{{ statuts[d['statut']] }}</span>
-      {% if d['commentaire'] %}— « {{ d['commentaire'] }} »{% endif %}</td>
-  </tr>
+  <li class="demande type-{{ d['type'] }}">
+    <div class="duree">{{ d['nb_jours'] }} j</div>
+    <div class="corps">
+      <p class="titre">{{ d['nom'] }}</p>
+      <p class="meta">{{ types[d['type']]['libelle'] }}, {{ d|periode }}
+        {% if d['justificatif_nom'] %} — <a href="{{ url_for('routes.justificatif', id=d['id']) }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</p>
+      {% if d['commentaire'] %}<p class="commentaire">« {{ d['commentaire'] }} »</p>{% endif %}
+    </div>
+    <div class="actions"><span class="statut statut-{{ d['statut'] }}">{{ statuts[d['statut']] }}</span></div>
+  </li>
   {% endfor %}
-</table>
+</ul>
 {% else %}
-<p>Aucune demande traitée.</p>
+<p class="vide">Aucune demande traitée.</p>
 {% endif %}
 {% endblock %}

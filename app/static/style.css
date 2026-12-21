@@ -1,21 +1,300 @@
-body { font-family: sans-serif; margin: 0; color: #222; }
-header { display: flex; justify-content: space-between; padding: 1rem 2rem; background: #2c5282; color: white; }
-header a { color: white; }
-main { max-width: 50rem; margin: 2rem auto; padding: 0 1rem; }
-.utilisateurs { list-style: none; padding: 0; }
-.utilisateurs li { margin-bottom: 0.5rem; }
-button { padding: 0.4rem 1rem; cursor: pointer; }
-h2 { margin-top: 2rem; }
-.carte { background: #f7fafc; border: 1px solid #cbd5e0; border-radius: 6px; padding: 0.5rem 1rem; }
-.erreur { background: #fed7d7; color: #742a2a; padding: 0.5rem 1rem; border-radius: 4px; }
-table { width: 100%; border-collapse: collapse; }
-td { padding: 0.5rem; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
-td form { margin: 0; }
-.statut { padding: 0.1rem 0.5rem; border-radius: 1rem; font-size: 0.9rem; }
-.statut-en_attente { background: #fefcbf; }
-.statut-acceptee { background: #c6f6d5; }
-.statut-refusee { background: #fed7d7; }
-.statut-annulee { background: #e2e8f0; }
-.succes { background: #c6f6d5; color: #22543d; padding: 0.5rem 1rem; border-radius: 4px; }
-.info { background: #bee3f8; color: #2a4365; padding: 0.5rem 1rem; border-radius: 4px; }
-.badge { background: #2b6cb0; color: #fff; font-size: 0.75rem; padding: 0.1rem 0.4rem; border-radius: 4px; }
+/* Thème « moderne et coloré » : chaque type de congé a sa couleur,
+   et les soldes se lisent comme des jours posés sur un calendrier. */
+
+:root {
+  --encre: #22184a;
+  --encre-douce: #5c5480;
+  --fond: #f3f1ff;
+  --surface: #ffffff;
+  --trait: #e2ddfb;
+  --primaire: #6d4aff;
+  --primaire-fonce: #5233e0;
+
+  /* Une couleur par type de congé */
+  --conges_payes: #ffb000;
+  --rtt: #00b3a4;
+  --maladie: #ff5c7a;
+  --evenement_familial: #3d7bff;
+
+  --vert: #0f9f6e;
+  --rouge: #e5334f;
+
+  --rayon: 14px;
+  --police-titre: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --police-texte: "Manrope", "Segoe UI", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: var(--police-texte);
+  font-size: 1rem;
+  line-height: 1.55;
+  color: var(--encre);
+  background: var(--fond);
+}
+
+h1, h2, h3 {
+  font-family: var(--police-titre);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+h1 { font-size: 2.6rem; margin: 0 0 1.5rem; }
+h2 { font-size: 1.6rem; margin: 2.5rem 0 1rem; }
+
+a { color: var(--primaire); }
+a:hover { color: var(--primaire-fonce); }
+
+:focus-visible { outline: 3px solid var(--primaire); outline-offset: 2px; }
+
+/* ---------- En-tête ---------- */
+
+.entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem clamp(1rem, 4vw, 2.5rem);
+  background: var(--encre);
+  color: #fff;
+}
+.marque {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--police-titre);
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: #fff;
+  text-decoration: none;
+}
+.marque:hover { color: #fff; }
+.pastilles { display: inline-flex; gap: 3px; }
+.pastilles i { width: 10px; height: 10px; border-radius: 3px; display: block; }
+.pastilles i:nth-child(1) { background: var(--conges_payes); }
+.pastilles i:nth-child(2) { background: var(--rtt); }
+.pastilles i:nth-child(3) { background: var(--maladie); }
+.pastilles i:nth-child(4) { background: var(--evenement_familial); }
+
+.compte { display: flex; align-items: center; gap: 1rem; }
+.compte .role {
+  font-size: 0.8rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.compte a { color: #fff; font-weight: 600; }
+
+main {
+  max-width: 64rem;
+  margin: 2.5rem auto 4rem;
+  padding: 0 clamp(1rem, 4vw, 2rem);
+}
+
+/* ---------- Messages ---------- */
+
+.succes, .erreur, .info {
+  margin: 0 0 1rem;
+  padding: 0.8rem 1.1rem;
+  border-radius: var(--rayon);
+  border-left: 6px solid;
+  font-weight: 600;
+}
+.succes { background: #e3f8ef; color: #0b5c40; border-color: var(--vert); }
+.erreur { background: #ffe8ec; color: #8a1730; border-color: var(--rouge); }
+.info { background: #ebe6ff; color: #3b2a99; border-color: var(--primaire); }
+
+/* ---------- Boutons et champs ---------- */
+
+button {
+  font: inherit;
+  font-weight: 700;
+  padding: 0.6rem 1.2rem;
+  border: 2px solid var(--primaire);
+  border-radius: 999px;
+  background: var(--primaire);
+  color: #fff;
+  cursor: pointer;
+  transition: background-color 0.15s, transform 0.1s;
+}
+button:hover { background: var(--primaire-fonce); border-color: var(--primaire-fonce); }
+button:active { transform: translateY(1px); }
+
+button.accepter { background: var(--vert); border-color: var(--vert); }
+button.accepter:hover { background: #0b8259; border-color: #0b8259; }
+button.refuser, button.discret { background: transparent; color: var(--rouge); border-color: var(--rouge); }
+button.refuser:hover, button.discret:hover { background: #ffe8ec; }
+
+input, select {
+  font: inherit;
+  color: var(--encre);
+  padding: 0.55rem 0.75rem;
+  border: 2px solid var(--trait);
+  border-radius: 10px;
+  background: #fff;
+  min-width: 0;
+}
+input:focus, select:focus { border-color: var(--primaire); outline: none; }
+input[type="file"] { padding: 0.4rem; border-style: dashed; }
+
+label { display: grid; gap: 0.3rem; font-weight: 600; font-size: 0.95rem; }
+
+/* ---------- Panneaux ---------- */
+
+.panneau {
+  background: var(--surface);
+  border-radius: 20px;
+  padding: clamp(1.2rem, 3vw, 2rem);
+  box-shadow: 0 1px 0 var(--trait), 0 12px 30px -18px rgba(34, 24, 74, 0.35);
+}
+
+/* ---------- Connexion ---------- */
+
+.page-connexion {
+  max-width: 26rem;
+  margin: 3rem auto 0;
+}
+.calendrier-deco {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin-bottom: 1.5rem;
+}
+.calendrier-deco i { aspect-ratio: 1; border-radius: 6px; background: #e2ddfb; display: block; }
+.calendrier-deco i.c1 { background: var(--conges_payes); }
+.calendrier-deco i.c2 { background: var(--rtt); }
+.calendrier-deco i.c3 { background: var(--maladie); }
+.calendrier-deco i.c4 { background: var(--evenement_familial); }
+.calendrier-deco i.we { background: transparent; border: 2px dashed #d3ccf5; }
+.page-connexion h1 { margin-bottom: 0.4rem; }
+.page-connexion .sous-titre { margin: 0 0 1.5rem; color: var(--encre-douce); }
+.page-connexion form { display: grid; gap: 1rem; }
+.page-connexion button { justify-self: start; }
+
+/* ---------- Soldes : un carré par jour ---------- */
+
+.soldes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 1rem;
+}
+.solde { --couleur: var(--primaire); }
+.solde.type-conges_payes { --couleur: var(--conges_payes); }
+.solde.type-rtt { --couleur: var(--rtt); }
+.solde-texte {
+  margin: 0;
+  font-family: var(--police-titre);
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.solde-detail { margin: 0.1rem 0 1rem; color: var(--encre-douce); font-size: 0.95rem; min-height: 1.5em; }
+.jours { display: flex; flex-wrap: wrap; gap: 5px; }
+.jours i {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--couleur);
+  display: block;
+}
+.jours i.attente {
+  background: repeating-linear-gradient(-45deg, var(--couleur) 0 3px, #fff 3px 6px);
+  box-shadow: inset 0 0 0 2px var(--couleur);
+}
+
+/* ---------- Formulaire de demande ---------- */
+
+.formulaire-demande { display: grid; gap: 1rem; }
+.ligne-champs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 1rem;
+}
+.formulaire-demande button { justify-self: start; }
+
+/* ---------- Listes de demandes ---------- */
+
+.demandes { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.demande {
+  --couleur: var(--primaire);
+  display: grid;
+  grid-template-columns: 5.5rem 1fr auto;
+  align-items: center;
+  gap: 1rem;
+  background: var(--surface);
+  border-radius: var(--rayon);
+  padding: 0.9rem 1.1rem 0.9rem 0;
+  border-left: 8px solid var(--couleur);
+  box-shadow: 0 1px 0 var(--trait);
+}
+.type-conges_payes { --couleur: var(--conges_payes); }
+.type-rtt { --couleur: var(--rtt); }
+.type-maladie { --couleur: var(--maladie); }
+.type-evenement_familial { --couleur: var(--evenement_familial); }
+
+.duree {
+  text-align: center;
+  font-family: var(--police-titre);
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.duree small { display: block; font-family: var(--police-texte); font-size: 0.75rem; font-weight: 600; color: var(--encre-douce); margin-top: 0.2rem; }
+.corps { min-width: 0; }
+.corps .titre { margin: 0; font-weight: 700; }
+.corps .meta { margin: 0.15rem 0 0; color: var(--encre-douce); font-size: 0.92rem; overflow-wrap: anywhere; }
+.corps .commentaire { margin: 0.35rem 0 0; font-style: italic; }
+.actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
+.actions form { margin: 0; }
+.actions button { padding: 0.35rem 0.9rem; font-size: 0.9rem; }
+.decision { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.decision input { width: 13rem; }
+
+.vide {
+  padding: 1.2rem;
+  border-radius: var(--rayon);
+  border: 2px dashed var(--trait);
+  color: var(--encre-douce);
+  text-align: center;
+}
+
+/* ---------- Pastilles de statut ---------- */
+
+.statut {
+  display: inline-block;
+  white-space: nowrap;
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 0.2rem 0.7rem;
+  border-radius: 999px;
+}
+.statut-en_attente { background: #fff3d1; color: #7a5200; }
+.statut-acceptee { background: #dcf5ea; color: #0b5c40; }
+.statut-refusee { background: #ffe1e7; color: #8a1730; }
+.statut-annulee { background: #ecebf2; color: #5c5a6b; }
+
+.badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--primaire);
+  color: #fff;
+  vertical-align: 2px;
+}
+
+/* ---------- Petits écrans ---------- */
+
+@media (max-width: 640px) {
+  h1 { font-size: 2rem; }
+  .compte { gap: 0.6rem; font-size: 0.9rem; }
+  .compte .role { display: none; }
+  .demande { grid-template-columns: 4rem 1fr; }
+  .actions, .decision { grid-column: 1 / -1; justify-content: flex-start; padding-left: 1rem; }
+  .decision input { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
