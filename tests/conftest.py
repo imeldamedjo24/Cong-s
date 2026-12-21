@@ -1,7 +1,13 @@
 import pytest
 
 from app import create_app
-from app.db import get_db
+
+# Identifiants de démo (voir README).
+IDENTIFIANTS = {
+    "Alice": ("alice@conges.local", "alice2026"),
+    "Bruno": ("bruno@conges.local", "bruno2026"),
+    "Marc": ("marc@conges.local", "marc2026"),
+}
 
 
 @pytest.fixture
@@ -19,9 +25,6 @@ def client(app):
 
 
 def connecter(client, nom):
-    """Choisit l'utilisateur `nom` (Alice, Bruno, Marc) dans la session du client."""
-    with client.application.app_context():
-        ligne = get_db().execute(
-            "SELECT id FROM utilisateurs WHERE nom = ?", (nom,)
-        ).fetchone()
-    return client.post(f"/choisir/{ligne['id']}")
+    """Connecte `nom` (Alice, Bruno, Marc) avec ses identifiants de démo."""
+    email, mot_de_passe = IDENTIFIANTS[nom]
+    return client.post("/connexion", data={"email": email, "mot_de_passe": mot_de_passe})

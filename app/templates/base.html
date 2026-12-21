@@ -10,7 +10,7 @@
   <header>
     {% if utilisateur %}
       <span>Bonjour {{ utilisateur['nom'] }}</span>
-      <a href="{{ url_for('routes.deconnexion') }}">Changer d'utilisateur</a>
+      <a href="{{ url_for('routes.deconnexion') }}">Se déconnecter</a>
     {% else %}
       <span>Demandes de congés</span>
     {% endif %}

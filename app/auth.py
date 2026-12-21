@@ -1,6 +1,7 @@
 from functools import wraps
 
 from flask import abort, redirect, session, url_for
+from werkzeug.security import check_password_hash
 
 from app.db import get_db
 
@@ -15,11 +16,23 @@ def utilisateur_courant():
     ).fetchone()
 
 
+def verifier_identifiants(email, mot_de_passe):
+    """L'utilisateur dont l'e-mail et le mot de passe correspondent, ou None."""
+    utilisateur = get_db().execute(
+        "SELECT * FROM utilisateurs WHERE email = ?", (email.strip().lower(),)
+    ).fetchone()
+    if utilisateur is None or not check_password_hash(
+        utilisateur["mot_de_passe_hash"], mot_de_passe
+    ):
+        return None
+    return utilisateur
+
+
 def connexion_requise(vue):
     @wraps(vue)
     def vue_protegee(*args, **kwargs):
         if utilisateur_courant() is None:
-            return redirect(url_for("routes.accueil"))
+            return redirect(url_for("routes.connexion"))
         return vue(*args, **kwargs)
 
     return vue_protegee

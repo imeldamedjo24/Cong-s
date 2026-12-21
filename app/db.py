@@ -1,11 +1,13 @@
 import sqlite3
 
 from flask import current_app, g
+from werkzeug.security import generate_password_hash
 
 UTILISATEURS_INITIAUX = [
-    ("Alice", "salarie", 25, 10),
-    ("Bruno", "salarie", 25, 10),
-    ("Marc", "manager", 0, 0),
+    # (nom, e-mail, mot de passe de démo, rôle, solde CP, solde RTT)
+    ("Alice", "alice@conges.local", "alice2026", "salarie", 25, 10),
+    ("Bruno", "bruno@conges.local", "bruno2026", "salarie", 25, 10),
+    ("Marc", "marc@conges.local", "marc2026", "manager", 0, 0),
 ]
 
 
@@ -30,12 +32,20 @@ def init_db():
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'utilisateurs'"
     ).fetchone()
     if table is not None:
+        colonnes = [c["name"] for c in db.execute("PRAGMA table_info(utilisateurs)")]
+        if "email" not in colonnes:
+            raise RuntimeError(
+                "Base de données d'une ancienne version : "
+                "supprimez le dossier instance/ puis relancez l'application."
+            )
         return
     with current_app.open_resource("schema.sql") as fichier:
         db.executescript(fichier.read().decode("utf-8"))
-    db.executemany(
-        "INSERT INTO utilisateurs (nom, role, solde_conges_payes, solde_rtt)"
-        " VALUES (?, ?, ?, ?)",
-        UTILISATEURS_INITIAUX,
-    )
+    for nom, email, mot_de_passe, role, solde_cp, solde_rtt in UTILISATEURS_INITIAUX:
+        db.execute(
+            "INSERT INTO utilisateurs"
+            " (nom, email, mot_de_passe_hash, role, solde_conges_payes, solde_rtt)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (nom, email, generate_password_hash(mot_de_passe), role, solde_cp, solde_rtt),
+        )
     db.commit()

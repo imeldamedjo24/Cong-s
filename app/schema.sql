@@ -1,9 +1,12 @@
 CREATE TABLE utilisateurs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     nom TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    mot_de_passe_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('salarie', 'manager')),
     solde_conges_payes INTEGER NOT NULL,
-    solde_rtt INTEGER NOT NULL
+    solde_rtt INTEGER NOT NULL,
+    derniere_visite TEXT
 );
 
 CREATE TABLE demandes (
@@ -18,5 +21,6 @@ CREATE TABLE demandes (
     commentaire TEXT,
     justificatif_chemin TEXT,
     justificatif_nom TEXT,
-    cree_le TEXT NOT NULL
+    cree_le TEXT NOT NULL,
+    decide_le TEXT
 );

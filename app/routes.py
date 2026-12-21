@@ -3,7 +3,8 @@ from datetime import date
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
                    request, send_from_directory, session, url_for)
 
-from app.auth import connexion_requise, role_requis, utilisateur_courant
+from app.auth import (connexion_requise, role_requis, utilisateur_courant,
+                      verifier_identifiants)
 from app.db import get_db
 from app.demandes import (annuler, creer_demande, decider, demandes_de, demandes_en_attente,
                           demandes_traitees, get_demande, soldes)
@@ -14,17 +15,25 @@ bp = Blueprint("routes", __name__)
 
 @bp.route("/")
 def accueil():
-    utilisateurs = get_db().execute("SELECT * FROM utilisateurs ORDER BY id").fetchall()
-    return render_template("accueil.html", utilisateurs=utilisateurs)
-
-
-@bp.route("/choisir/<int:id>", methods=["POST"])
-def choisir(id):
-    utilisateur = get_db().execute(
-        "SELECT * FROM utilisateurs WHERE id = ?", (id,)
-    ).fetchone()
+    utilisateur = utilisateur_courant()
     if utilisateur is None:
-        abort(404)
+        return redirect(url_for("routes.connexion"))
+    return redirect(url_for("routes." + utilisateur["role"]))
+
+
+@bp.route("/connexion", methods=["GET", "POST"])
+def connexion():
+    utilisateur = utilisateur_courant()
+    if utilisateur is not None:
+        return redirect(url_for("routes." + utilisateur["role"]))
+    if request.method == "GET":
+        return render_template("connexion.html", email="")
+    email = request.form.get("email", "")
+    utilisateur = verifier_identifiants(email, request.form.get("mot_de_passe", ""))
+    if utilisateur is None:
+        return render_template(
+            "connexion.html", email=email, erreur="E-mail ou mot de passe incorrect."
+        ), 401
     session.clear()
     session["utilisateur_id"] = utilisateur["id"]
     return redirect(url_for("routes." + utilisateur["role"]))
@@ -33,7 +42,7 @@ def choisir(id):
 @bp.route("/deconnexion")
 def deconnexion():
     session.clear()
-    return redirect(url_for("routes.accueil"))
+    return redirect(url_for("routes.connexion"))
 
 
 def _page_erreur(message, statut):

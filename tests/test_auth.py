@@ -1,35 +1,142 @@
+import sqlite3
+
+import pytest
+from werkzeug.security import check_password_hash
+
+from app import create_app
+from app.db import get_db
 from tests.conftest import connecter
 
+MESSAGE = "E-mail ou mot de passe incorrect."
 
-def test_accueil_liste_les_utilisateurs(client):
+
+def test_accueil_sans_session_redirige_connexion(client):
     reponse = client.get("/")
-    assert reponse.status_code == 200
-    texte = reponse.get_data(as_text=True)
-    for nom in ("Alice", "Bruno", "Marc"):
-        assert nom in texte
+    assert reponse.status_code == 302
+    assert reponse.headers["Location"].endswith("/connexion")
 
 
-def test_choisir_salarie_redirige_vers_salarie(client):
+def test_accueil_connecte_redirige_vers_role(client):
+    connecter(client, "Marc")
+    assert client.get("/").headers["Location"].endswith("/manager")
+
+
+def test_connexion_deja_connecte_redirige_vers_role(client):
+    connecter(client, "Alice")
+    reponse = client.get("/connexion")
+    assert reponse.status_code == 302
+    assert reponse.headers["Location"].endswith("/salarie")
+
+
+def test_page_connexion_affiche_formulaire(client):
+    texte = client.get("/connexion").get_data(as_text=True)
+    assert "Connexion" in texte
+    assert 'name="email"' in texte
+    assert 'name="mot_de_passe"' in texte
+    assert "Se déconnecter" not in texte
+
+
+def test_connexion_salarie_redirige_salarie(client):
     reponse = connecter(client, "Alice")
     assert reponse.status_code == 302
     assert reponse.headers["Location"].endswith("/salarie")
 
 
-def test_choisir_manager_redirige_vers_manager(client):
+def test_connexion_manager_redirige_manager(client):
     reponse = connecter(client, "Marc")
     assert reponse.status_code == 302
     assert reponse.headers["Location"].endswith("/manager")
 
 
-def test_page_protegee_sans_session_redirige_accueil(client):
-    reponse = client.get("/salarie")
+def test_mauvais_mot_de_passe_401_message(client):
+    reponse = client.post(
+        "/connexion", data={"email": "alice@conges.local", "mot_de_passe": "faux"}
+    )
+    assert reponse.status_code == 401
+    texte = reponse.get_data(as_text=True)
+    assert MESSAGE in texte
+    assert "alice@conges.local" in texte
+    assert client.get("/salarie").status_code == 302
+
+
+def test_email_inconnu_meme_message(client):
+    reponse = client.post(
+        "/connexion", data={"email": "inconnu@conges.local", "mot_de_passe": "alice2026"}
+    )
+    assert reponse.status_code == 401
+    texte = reponse.get_data(as_text=True)
+    assert MESSAGE in texte
+    assert "inconnu@conges.local" in texte
+
+
+@pytest.mark.parametrize("donnees", [
+    {},
+    {"email": "", "mot_de_passe": ""},
+    {"email": "alice@conges.local"},
+    {"email": "alice@conges.local", "mot_de_passe": ""},
+    {"mot_de_passe": "alice2026"},
+])
+def test_champs_vides_401(client, donnees):
+    reponse = client.post("/connexion", data=donnees)
+    assert reponse.status_code == 401
+    assert MESSAGE in reponse.get_data(as_text=True)
+
+
+def test_email_majuscules_espaces_ok(client):
+    reponse = client.post(
+        "/connexion",
+        data={"email": "  Alice@Conges.Local ", "mot_de_passe": "alice2026"},
+    )
     assert reponse.status_code == 302
-    assert reponse.headers["Location"] == "/"
+    assert reponse.headers["Location"].endswith("/salarie")
 
 
-def test_deconnexion_vide_la_session(client):
+def test_mot_de_passe_hache(app):
+    with app.app_context():
+        ligne = get_db().execute(
+            "SELECT mot_de_passe_hash FROM utilisateurs WHERE email = 'alice@conges.local'"
+        ).fetchone()
+    assert ligne["mot_de_passe_hash"] != "alice2026"
+    assert check_password_hash(ligne["mot_de_passe_hash"], "alice2026")
+
+
+def test_lien_deconnexion_seulement_connecte(client):
+    connecter(client, "Alice")
+    assert "Se déconnecter" in client.get("/salarie").get_data(as_text=True)
+
+
+def test_deconnexion_redirige_connexion_et_protege(client):
     connecter(client, "Alice")
     reponse = client.get("/deconnexion")
     assert reponse.status_code == 302
-    assert reponse.headers["Location"] == "/"
+    assert reponse.headers["Location"].endswith("/connexion")
     assert client.get("/salarie").status_code == 302
+
+
+def test_choisir_n_existe_plus(client):
+    assert client.post("/choisir/1").status_code == 404
+
+
+def test_page_protegee_sans_session_redirige_connexion(client):
+    reponse = client.get("/salarie")
+    assert reponse.status_code == 302
+    assert reponse.headers["Location"] == "/connexion"
+
+
+def test_page_erreur_garde_lien_accueil(client):
+    texte = client.get("/inexistante").get_data(as_text=True)
+    assert 'href="/"' in texte
+
+
+def test_ancienne_base_message_clair(tmp_path):
+    chemin = tmp_path / "ancienne.db"
+    connexion = sqlite3.connect(chemin)
+    connexion.execute(
+        "CREATE TABLE utilisateurs (id INTEGER PRIMARY KEY, nom TEXT, role TEXT,"
+        " solde_conges_payes INTEGER, solde_rtt INTEGER)"
+    )
+    connexion.commit()
+    connexion.close()
+    with pytest.raises(RuntimeError, match="ancienne version"):
+        create_app({"TESTING": True, "DATABASE": str(chemin),
+                    "UPLOAD_FOLDER": str(tmp_path / "uploads")})

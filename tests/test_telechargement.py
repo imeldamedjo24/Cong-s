@@ -39,11 +39,11 @@ def test_autre_salarie_refuse(app, client):
     assert client.get("/justificatifs/1").status_code == 403
 
 
-def test_sans_session_redirige_vers_accueil(app, client):
+def test_sans_session_redirige_vers_connexion(app, client):
     demande_avec_justificatif(app, client)
     reponse = client.get("/justificatifs/1")
     assert reponse.status_code == 302
-    assert reponse.headers["Location"] == "/"
+    assert reponse.headers["Location"] == "/connexion"
 
 
 def test_demande_sans_justificatif_404(app, client):
