@@ -1,4 +1,5 @@
 import os
+import sqlite3
 from datetime import date
 
 import pytest
@@ -113,7 +114,7 @@ def test_refus_ne_debite_pas(app, db):
 def test_double_acceptation_debite_une_fois(app, db):
     demande_id = creer(app, db)
     demandes.decider(db, demande_id, True, "")
-    with pytest.raises(RegleViolee):
+    with pytest.raises(RegleViolee, match="déjà été traitée"):
         demandes.decider(db, demande_id, True, "")
     assert solde_cp(db) == 20
 
@@ -139,10 +140,30 @@ def test_annuler_demande_d_un_autre_refuse(app, db):
 
 
 def test_acceptation_tardive_autorisee(app, db):
-    demande_id = creer(app, db)
-    # la date de début (2027-01-11) est maintenant passée : on accepte quand même
+    # maladie : le début peut être dans le passé (avant AUJOURD_HUI)
+    demande_id = creer(app, db, type_="maladie", fichier=PDF,
+                       debut=date(2026, 12, 28), fin=date(2026, 12, 30))
+    assert demandes.get_demande(db, demande_id)["date_debut"] < AUJOURD_HUI.isoformat()
     demandes.decider(db, demande_id, True, "")
     assert demandes.get_demande(db, demande_id)["statut"] == "acceptee"
+
+
+def test_echec_insertion_supprime_le_fichier(app, db, monkeypatch):
+    class DbCassee:
+        def __init__(self, vraie):
+            self.vraie = vraie
+
+        def execute(self, sql, *args):
+            if sql.startswith("INSERT"):
+                raise sqlite3.OperationalError("panne")
+            return self.vraie.execute(sql, *args)
+
+        def __getattr__(self, nom):
+            return getattr(self.vraie, nom)
+
+    with pytest.raises(sqlite3.OperationalError):
+        creer(app, DbCassee(db), type_="maladie", fichier=PDF)
+    assert os.listdir(app.config["UPLOAD_FOLDER"]) == []
 
 
 def test_soldes_et_listes(app, db):

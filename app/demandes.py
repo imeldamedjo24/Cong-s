@@ -1,5 +1,5 @@
 """Accès aux données des demandes et application des règles métier."""
-import sqlite3
+import os
 from datetime import date, datetime
 
 from app.justificatifs import enregistrer
@@ -69,14 +69,20 @@ def creer_demande(db, utilisateur_id, type_, debut, fin, motif, fichier,
         nom, contenu = fichier if fichier else ("", b"")
         chemin, nom_fichier = enregistrer(dossier_uploads, nom, contenu)
 
-    curseur = db.execute(
-        "INSERT INTO demandes (utilisateur_id, type, date_debut, date_fin, nb_jours, "
-        "motif, statut, justificatif_chemin, justificatif_nom, cree_le) "
-        "VALUES (?, ?, ?, ?, ?, ?, 'en_attente', ?, ?, ?)",
-        (utilisateur_id, type_, debut.isoformat(), fin.isoformat(), nb_jours, motif,
-         chemin, nom_fichier, datetime.now().isoformat(timespec="seconds")),
-    )
-    db.commit()
+    try:
+        curseur = db.execute(
+            "INSERT INTO demandes (utilisateur_id, type, date_debut, date_fin, nb_jours, "
+            "motif, statut, justificatif_chemin, justificatif_nom, cree_le) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'en_attente', ?, ?, ?)",
+            (utilisateur_id, type_, debut.isoformat(), fin.isoformat(), nb_jours, motif,
+             chemin, nom_fichier, datetime.now().isoformat(timespec="seconds")),
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        if chemin:  # ne pas laisser de fichier orphelin sur le disque
+            os.remove(os.path.join(dossier_uploads, chemin))
+        raise
     return curseur.lastrowid
 
 
