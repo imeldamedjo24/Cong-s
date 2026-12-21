@@ -86,7 +86,7 @@ def _page_salarie(statut=200, erreur=None, saisie=None, visite=False):
     db = get_db()
     utilisateur = utilisateur_courant()
     uid = utilisateur["id"]
-    maintenant = horodatage()  # pris avant le calcul : aucune décision ne peut passer entre les deux
+    maintenant = horodatage()  # pris avant le calcul des nouveautés, pour ne rien rater entre les deux
     decisions = decisions_depuis(db, uid, utilisateur["derniere_visite"]) if visite else []
     if visite:
         marquer_visite(db, uid, maintenant)
@@ -157,7 +157,7 @@ def annuler_demande(id):
 def manager():
     db = get_db()
     utilisateur = utilisateur_courant()
-    maintenant = horodatage()  # pris avant le calcul : aucune demande ne peut passer entre les deux
+    maintenant = horodatage()  # pris avant le calcul des nouveautés, pour ne rien rater entre les deux
     nouvelles = ids_nouvelles_demandes(db, utilisateur["derniere_visite"])
     marquer_visite(db, utilisateur["id"], maintenant)
     return render_template(

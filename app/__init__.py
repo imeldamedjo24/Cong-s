@@ -12,7 +12,8 @@ TAILLE_MAX_REQUETE = 16 * 1024 * 1024  # 16 Mo
 def create_app(config=None):
     app = Flask(__name__, instance_relative_config=True)
     app.config.from_mapping(
-        SECRET_KEY="dev",
+        SECRET_KEY=os.environ.get("SECRET_KEY", "dev"),
+        SESSION_COOKIE_SAMESITE="Lax",
         DATABASE=os.path.join(app.instance_path, "conges.db"),
         UPLOAD_FOLDER=os.path.join(app.instance_path, "uploads"),
         MAX_CONTENT_LENGTH=TAILLE_MAX_REQUETE,

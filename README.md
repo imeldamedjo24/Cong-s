@@ -105,6 +105,6 @@ requirements.txt       flask, pytest
 
 - Pas d'envoi d'e-mails : les nouveautés ne s'affichent que dans l'application.
 - Pas de changement de mot de passe ni d'inscription : les comptes sont ceux de la démo (gestion des comptes prévue avec le rôle administrateur en version 2).
-- La `SECRET_KEY` vaut `"dev"` : à changer avant tout usage hors de la machine locale.
+- La `SECRET_KEY` vaut `"dev"` par défaut : hors de la machine locale, définissez une vraie clé dans la variable d'environnement `SECRET_KEY`.
 - Pas de jours fériés ni de demi-journées.
 - Un **rôle administrateur** (gestion des utilisateurs et des soldes) est prévu pour la version 2.
