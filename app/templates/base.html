@@ -18,7 +18,6 @@
     {% if utilisateur %}
       <div class="compte">
         <span>{{ utilisateur['nom'] }}</span>
-        <span class="role">{{ 'Manager' if utilisateur['role'] == 'manager' else 'Salarié' }}</span>
         <a href="{{ url_for('routes.deconnexion') }}">Se déconnecter</a>
       </div>
     {% endif %}

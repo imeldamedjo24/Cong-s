@@ -91,12 +91,6 @@ a:hover { color: var(--turquoise); }
 .pastilles i:nth-child(4) { background: var(--evenement_familial); }
 
 .compte { display: flex; align-items: center; gap: 1rem; }
-.compte .role {
-  font-size: 0.8rem;
-  padding: 0.15rem 0.6rem;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
-}
 .compte a { color: #fff; }
 .compte a:hover { color: #c9f1f6; }
 
@@ -336,8 +330,7 @@ label { display: grid; gap: 0.2rem; font-weight: 600; font-size: 0.85rem; color:
 @media (max-width: 640px) {
   h1 { font-size: 1.8rem; }
   .compte { gap: 0.6rem; font-size: 0.9rem; }
-  .compte .role { display: none; }
-  .demande { grid-template-columns: 4rem 1fr; }
+    .demande { grid-template-columns: 4rem 1fr; }
   .actions, .decision { grid-column: 1 / -1; justify-content: flex-start; padding-left: 1rem; }
   .decision input { width: 100%; }
 }
