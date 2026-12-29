@@ -5,6 +5,7 @@ from datetime import date
 import pytest
 
 from app.db import get_db
+from app.routes import points_solde
 from tests.conftest import connecter
 
 AUJOURD_HUI = date(2026, 1, 5)  # un lundi
@@ -207,3 +208,25 @@ def test_solde_avec_demi_journee(app, alice):
     assert "Congés payés 2,5 j" in html
     assert "RTT 0 j" in html
     assert html.count('<i class="demi"></i>') == 1
+
+
+@pytest.mark.parametrize("solde, en_attente, attendu", [
+    (25, 0, ["plein"] * 25),
+    (25, 0.5, ["plein"] * 24 + ["partiel"]),
+    (25, 4.5, ["plein"] * 20 + ["partiel"] + ["attente"] * 4),
+    (24.5, 2, ["plein"] * 22 + ["partiel", "attente", "demi-attente"]),
+    (24.5, 0.5, ["plein"] * 24 + ["demi-attente"]),
+    (24.5, 4.5, ["plein"] * 20 + ["attente"] * 4 + ["demi-attente"]),
+    (24.5, 0, ["plein"] * 24 + ["demi"]),
+    (0, 0, []),
+])
+def test_points_solde(solde, en_attente, attendu):
+    assert points_solde(solde, en_attente) == attendu
+
+
+def test_points_affiches_avec_une_demi_journee_en_attente(alice):
+    alice.post("/salarie/demandes", data=demande(fin="2026-01-12", fin_matin="1"))
+    html = texte(alice.get("/salarie"))
+    assert html.count('<i class="partiel"></i>') == 1
+    assert html.count('<i class="plein"></i>') == 24 + 10  # congés payés puis RTT
+    assert '<i class="attente"></i>' not in html

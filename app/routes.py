@@ -100,6 +100,24 @@ def demi_journees(demande):
     return f" ({', '.join(mentions)})"
 
 
+@bp.app_template_global()
+def points_solde(solde: float, en_attente: float) -> list[str]:
+    """État de chaque rond du solde, un rond par jour ; l'attente est comptée depuis la fin."""
+    demis = int(solde * 2)  # on raisonne en demi-journées
+    disponibles = demis - int(en_attente * 2)
+    points = []
+    for debut in range(0, demis - 1, 2):  # les ronds entiers
+        if debut + 2 <= disponibles:
+            points.append("plein")
+        elif debut >= disponibles:
+            points.append("attente")
+        else:
+            points.append("partiel")
+    if demis % 2:  # il reste un demi-jour : un demi-rond à la fin
+        points.append("demi" if demis <= disponibles else "demi-attente")
+    return points
+
+
 def _page_salarie(statut=200, erreur=None, saisie=None, visite=False):
     """`visite=True` pour un vrai affichage (GET) : bandeaux de décisions puis visite notée."""
     db = get_db()

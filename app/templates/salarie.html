@@ -9,13 +9,11 @@
 
 <section class="soldes" aria-label="Soldes">
   {% for type_, s in soldes.items() %}
-  {% set disponibles = s['solde'] - s['en_attente'] %}
   <div class="panneau solde type-{{ type_ }}">
     <p class="solde-texte">{{ types[type_]['libelle'] }} {{ s['solde']|jours }}</p>
     <p class="solde-detail">{% if s['en_attente'] %}dont {{ s['en_attente']|jours }} en attente de validation{% else %}aucun jour en attente{% endif %}</p>
     <div class="jours" aria-hidden="true">
-      {% for i in range(s['solde']|int) %}<i{% if i >= disponibles %} class="attente"{% endif %}></i>{% endfor %}
-      {% if s['solde'] % 1 %}<i class="demi{% if s['en_attente'] %} attente{% endif %}"></i>{% endif %}
+      {% for etat in points_solde(s['solde'], s['en_attente']) %}<i class="{{ etat }}"></i>{% endfor %}
     </div>
   </div>
   {% endfor %}

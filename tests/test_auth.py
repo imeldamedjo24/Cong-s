@@ -4,7 +4,7 @@ import pytest
 from werkzeug.security import check_password_hash
 
 from app import create_app
-from app.db import get_db
+from app.db import COLONNES_REQUISES, get_db
 from tests.conftest import connecter
 
 MESSAGE = "E-mail ou mot de passe incorrect."
@@ -153,3 +153,11 @@ def test_base_sans_demi_journees_refusee(tmp_path):
     with pytest.raises(RuntimeError, match="ancienne version"):
         create_app({"TESTING": True, "DATABASE": str(chemin),
                     "UPLOAD_FOLDER": str(tmp_path / "uploads")})
+
+
+def test_colonnes_requises_couvrent_tout_le_schema(app):
+    with app.app_context():
+        db = get_db()
+        for table, requises in COLONNES_REQUISES.items():
+            colonnes = {c["name"] for c in db.execute(f"PRAGMA table_info({table})")}
+            assert set(requises) == colonnes

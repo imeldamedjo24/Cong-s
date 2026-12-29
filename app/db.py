@@ -11,8 +11,18 @@ UTILISATEURS_INITIAUX = [
 ]
 
 
-# Colonnes apparues après la première version : leur absence signale une ancienne base.
-COLONNES_REQUISES = {"utilisateurs": ["email"], "demandes": ["fin_matin"]}
+# Toutes les colonnes de schema.sql : s'il en manque une, la base vient d'une ancienne version.
+COLONNES_REQUISES = {
+    "utilisateurs": [
+        "id", "nom", "email", "mot_de_passe_hash", "role", "solde_conges_payes",
+        "solde_rtt", "derniere_visite",
+    ],
+    "demandes": [
+        "id", "utilisateur_id", "type", "date_debut", "date_fin", "nb_jours",
+        "debut_apres_midi", "fin_matin", "motif", "statut", "commentaire",
+        "justificatif_chemin", "justificatif_nom", "cree_le", "decide_le",
+    ],
+}
 
 
 def get_db():
