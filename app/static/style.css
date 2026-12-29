@@ -83,12 +83,6 @@ a:hover { color: var(--turquoise); }
   text-decoration: none;
 }
 .marque:hover { color: #fff; }
-.pastilles { display: inline-flex; gap: 3px; }
-.pastilles i { width: 10px; height: 10px; border-radius: 50%; display: block; }
-.pastilles i:nth-child(1) { background: var(--conges_payes); }
-.pastilles i:nth-child(2) { background: var(--rtt); }
-.pastilles i:nth-child(3) { background: var(--maladie); }
-.pastilles i:nth-child(4) { background: var(--evenement_familial); }
 
 .compte { display: flex; align-items: center; gap: 1rem; }
 .compte a { color: #fff; }
