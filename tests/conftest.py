@@ -7,6 +7,7 @@ IDENTIFIANTS = {
     "Alice": ("alice@conges.local", "alice2026"),
     "Bruno": ("bruno@conges.local", "bruno2026"),
     "Marc": ("marc@conges.local", "marc2026"),
+    "Sophie": ("sophie@conges.local", "sophie2026"),
 }
 
 
@@ -25,6 +26,6 @@ def client(app):
 
 
 def connecter(client, nom):
-    """Connecte `nom` (Alice, Bruno, Marc) avec ses identifiants de démo."""
+    """Connecte `nom` (Alice, Bruno, Marc, Sophie) avec ses identifiants de démo."""
     email, mot_de_passe = IDENTIFIANTS[nom]
     return client.post("/connexion", data={"email": email, "mot_de_passe": mot_de_passe})

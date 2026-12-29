@@ -8,13 +8,14 @@ UTILISATEURS_INITIAUX = [
     ("Alice", "alice@conges.local", "alice2026", "salarie", 25, 10),
     ("Bruno", "bruno@conges.local", "bruno2026", "salarie", 25, 10),
     ("Marc", "marc@conges.local", "marc2026", "manager", 0, 0),
+    ("Sophie", "sophie@conges.local", "sophie2026", "admin", 0, 0),
 ]
 
 
 # Toutes les colonnes de schema.sql : s'il en manque une, la base vient d'une ancienne version.
 COLONNES_REQUISES = {
     "utilisateurs": [
-        "id", "nom", "email", "mot_de_passe_hash", "role", "solde_conges_payes",
+        "id", "nom", "email", "mot_de_passe_hash", "role", "actif", "solde_conges_payes",
         "solde_rtt", "derniere_visite",
     ],
     "demandes": [

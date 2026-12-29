@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block titre %}Gestion des comptes{% endblock %}
+{% block contenu %}
+<h1>Gestion des comptes</h1>
+
+<ul class="demandes">
+  {% for c in comptes %}
+  <li class="demande ligne-compte">
+    <div class="corps">
+      <p class="titre">{{ c['nom'] }}</p>
+      <p class="meta">{{ c['email'] }}</p>
+    </div>
+    <p>{{ roles[c['role']] }}</p>
+    {% if c['role'] == 'salarie' %}
+      <p>CP {{ c['solde_conges_payes']|jours }}<br>RTT {{ c['solde_rtt']|jours }}</p>
+    {% else %}
+      <p>—</p>
+    {% endif %}
+    <p><span class="statut statut-{{ 'actif' if c['actif'] else 'desactive' }}">{{ 'Actif' if c['actif'] else 'Désactivé' }}</span></p>
+    <a href="{{ url_for('routes.modifier_un_compte', id=c['id']) }}" aria-label="Modifier le compte de {{ c['nom'] }}">Modifier</a>
+  </li>
+  {% endfor %}
+</ul>
+
+<h2>Créer un compte</h2>
+<section class="panneau">
+  {% if erreur %}
+    <p class="erreur">{{ erreur }}</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('routes.nouveau_compte') }}" class="formulaire-demande">
+    <div class="ligne-champs">
+      <label>Nom <input type="text" name="nom" value="{{ saisie['nom'] }}" autocomplete="off" required></label>
+      <label>E-mail <input type="email" name="email" value="{{ saisie['email'] }}" autocomplete="off" required></label>
+      <label>Rôle
+        <select name="role">
+          {% for cle, libelle in roles.items() %}
+          <option value="{{ cle }}"{% if saisie['role'] == cle %} selected{% endif %}>{{ libelle }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="ligne-champs">
+      <label>Mot de passe (8 caractères minimum) <input type="password" name="mot_de_passe" autocomplete="new-password" required></label>
+      <label>Solde congés payés <input type="text" inputmode="decimal" name="solde_conges_payes" value="{{ saisie['solde_conges_payes'] }}" required></label>
+      <label>Solde RTT <input type="text" inputmode="decimal" name="solde_rtt" value="{{ saisie['solde_rtt'] }}" required></label>
+    </div>
+    <button type="submit">Créer le compte</button>
+  </form>
+</section>
+{% endblock %}

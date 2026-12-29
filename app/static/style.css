@@ -339,6 +339,16 @@ label { display: grid; gap: 0.2rem; font-weight: 600; font-size: 0.85rem; color:
   vertical-align: 2px;
 }
 
+/* ---------- Gestion des comptes ---------- */
+
+.demande.ligne-compte {
+  grid-template-columns: minmax(0, 1fr) 8rem 9rem 6rem auto;
+  padding: 0.9rem 1.1rem;
+}
+.ligne-compte p { margin: 0; }
+.statut-actif { background: #d9f3e8; color: #0b5c40; }
+.statut-desactive { background: #e6e9ef; color: #4f5868; }
+
 /* ---------- Petits écrans ---------- */
 
 @media (max-width: 720px) {
@@ -353,6 +363,7 @@ label { display: grid; gap: 0.2rem; font-weight: 600; font-size: 0.85rem; color:
     .demande { grid-template-columns: 4rem 1fr; }
   .actions, .decision { grid-column: 1 / -1; justify-content: flex-start; padding-left: 1rem; }
   .decision input { width: 100%; }
+  .demande.ligne-compte { grid-template-columns: 1fr; gap: 0.4rem; justify-items: start; }
 }
 
 @media (prefers-reduced-motion: reduce) {

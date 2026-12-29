@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block titre %}Modifier le compte de {{ compte['nom'] }}{% endblock %}
+{% block contenu %}
+<h1>Modifier le compte de {{ compte['nom'] }}</h1>
+
+<section class="panneau">
+  {% if erreur %}
+    <p class="erreur">{{ erreur }}</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('routes.modifier_un_compte', id=compte['id']) }}" class="formulaire-demande">
+    <div class="ligne-champs">
+      <label>Nom <input type="text" name="nom" value="{{ saisie['nom'] }}" autocomplete="off" required></label>
+      <label>E-mail <input type="email" name="email" value="{{ saisie['email'] }}" autocomplete="off" required></label>
+      <label>Rôle
+        <select name="role">
+          {% for cle, libelle in roles.items() %}
+          <option value="{{ cle }}"{% if saisie['role'] == cle %} selected{% endif %}>{{ libelle }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="ligne-champs">
+      <label>Solde congés payés <input type="text" inputmode="decimal" name="solde_conges_payes" value="{{ saisie['solde_conges_payes'] }}" required></label>
+      <label>Solde RTT <input type="text" inputmode="decimal" name="solde_rtt" value="{{ saisie['solde_rtt'] }}" required></label>
+      <label>Nouveau mot de passe <input type="password" name="nouveau_mot_de_passe" autocomplete="new-password" placeholder="Laisser vide pour ne pas changer"></label>
+    </div>
+    <label class="case"><input type="checkbox" name="actif"{% if saisie['actif'] %} checked{% endif %}> Compte actif</label>
+    <button type="submit">Enregistrer les modifications</button>
+  </form>
+</section>
+
+<p><a href="{{ url_for('routes.admin') }}">Retour à la liste</a></p>
+{% endblock %}

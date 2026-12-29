@@ -11,17 +11,23 @@ HASH_FACTICE = generate_password_hash("mot de passe factice")
 
 
 def utilisateur_courant():
-    """L'utilisateur choisi en session, ou None."""
+    """L'utilisateur choisi en session, ou None (session vidée si le compte est désactivé)."""
     utilisateur_id = session.get("utilisateur_id")
     if utilisateur_id is None:
         return None
-    return get_db().execute(
+    utilisateur = get_db().execute(
         "SELECT * FROM utilisateurs WHERE id = ?", (utilisateur_id,)
     ).fetchone()
+    if utilisateur is not None and not utilisateur["actif"]:
+        session.clear()
+        return None
+    return utilisateur
 
 
 def verifier_identifiants(email, mot_de_passe):
-    """L'utilisateur dont l'e-mail et le mot de passe correspondent, ou None."""
+    """L'utilisateur dont l'e-mail et le mot de passe correspondent, ou None.
+
+    Un compte désactivé est refusé comme un mot de passe faux."""
     utilisateur = get_db().execute(
         "SELECT * FROM utilisateurs WHERE email = ?", (email.strip().lower(),)
     ).fetchone()
@@ -31,6 +37,8 @@ def verifier_identifiants(email, mot_de_passe):
         check_password_hash(HASH_FACTICE, mot_de_passe)
         return None
     if not check_password_hash(utilisateur["mot_de_passe_hash"], mot_de_passe):
+        return None
+    if not utilisateur["actif"]:
         return None
     return utilisateur
 

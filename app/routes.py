@@ -3,6 +3,8 @@ from datetime import date
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
                    request, send_from_directory, session, url_for)
 
+from app.admin import (ROLES, creer_compte, get_compte, lire_solde, lister_comptes,
+                       modifier_compte)
 from app.auth import (changer_mot_de_passe, connexion_requise, role_requis,
                       utilisateur_courant, verifier_identifiants)
 from app.db import get_db
@@ -245,6 +247,75 @@ def decider_demande(id):
     else:
         flash("Demande acceptée." if decision == "accepter" else "Demande refusée.", "succes")
     return redirect(url_for("routes.manager"))
+
+
+def _page_admin(statut=200, erreur=None, saisie=None):
+    return render_template(
+        "admin.html",
+        comptes=lister_comptes(get_db()),
+        roles=ROLES,
+        erreur=erreur,
+        saisie=saisie or {"role": "salarie", "solde_conges_payes": "25", "solde_rtt": "10"},
+    ), statut
+
+
+def _saisie_compte():
+    """Champs communs aux deux formulaires de compte (jamais les mots de passe)."""
+    champs = ("nom", "email", "role", "solde_conges_payes", "solde_rtt")
+    return {champ: request.form.get(champ, "") for champ in champs}
+
+
+@bp.route("/admin")
+@role_requis("admin")
+def admin():
+    return _page_admin()
+
+
+@bp.route("/admin/comptes", methods=["POST"])
+@role_requis("admin")
+def nouveau_compte():
+    saisie = _saisie_compte()
+    try:
+        creer_compte(
+            get_db(), saisie["nom"], saisie["email"], saisie["role"],
+            request.form.get("mot_de_passe", ""),
+            lire_solde(saisie["solde_conges_payes"]), lire_solde(saisie["solde_rtt"]),
+        )
+    except RegleViolee as erreur:
+        return _page_admin(400, str(erreur), saisie)
+    flash("Compte créé.", "succes")
+    return redirect(url_for("routes.admin"))
+
+
+@bp.route("/admin/comptes/<int:id>", methods=["GET", "POST"])
+@role_requis("admin")
+def modifier_un_compte(id):
+    compte = get_compte(get_db(), id)
+    if compte is None:
+        abort(404)
+    erreur, statut = None, 200
+    if request.method == "GET":
+        saisie = dict(compte)
+        for champ in ("solde_conges_payes", "solde_rtt"):
+            saisie[champ] = formater_jours(compte[champ]).removesuffix(" j")
+    else:
+        saisie = _saisie_compte()
+        saisie["actif"] = "actif" in request.form
+        try:
+            modifier_compte(
+                get_db(), id, utilisateur_courant()["id"], saisie["nom"], saisie["email"],
+                saisie["role"], lire_solde(saisie["solde_conges_payes"]),
+                lire_solde(saisie["solde_rtt"]), saisie["actif"],
+                request.form.get("nouveau_mot_de_passe", ""),
+            )
+        except RegleViolee as refus:
+            erreur, statut = str(refus), 400
+        else:
+            flash("Compte modifié.", "succes")
+            return redirect(url_for("routes.admin"))
+    return render_template(
+        "admin_compte.html", compte=compte, roles=ROLES, saisie=saisie, erreur=erreur
+    ), statut
 
 
 @bp.route("/justificatifs/<int:id>")

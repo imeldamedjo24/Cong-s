@@ -3,7 +3,8 @@ CREATE TABLE utilisateurs (
     nom TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE,
     mot_de_passe_hash TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('salarie', 'manager')),
+    role TEXT NOT NULL CHECK (role IN ('salarie', 'manager', 'admin')),
+    actif INTEGER NOT NULL DEFAULT 1,
     solde_conges_payes REAL NOT NULL,
     solde_rtt REAL NOT NULL,
     derniere_visite TEXT
