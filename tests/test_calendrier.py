@@ -213,3 +213,53 @@ def test_propre_demande_du_manager_sans_boutons(app, client):
     assert "Votre propre demande" in html
     assert 'action="/demandes/1/decider"' not in html
     assert 'action="/demandes/2/decider"' in html
+
+
+def ajouter_salarie(app, nom):
+    executer(app, "INSERT INTO utilisateurs (nom, email, mot_de_passe_hash, role, "
+                  "solde_conges_payes, solde_rtt) VALUES (?, ?, 'x', 'salarie', 25, 10)",
+             (nom, f"{nom}@conges.local"))
+
+
+def test_tri_des_noms_sans_tenir_compte_des_accents(app, client):
+    ajouter_salarie(app, "Zoé")
+    ajouter_salarie(app, "Élodie")
+    deposer(app, client, "Alice", "2026-01-12", "2026-01-16")
+    for nom in ("Zoé", "Élodie"):
+        executer(app, "INSERT INTO demandes (utilisateur_id, type, date_debut, date_fin, "
+                      "nb_jours, statut, cree_le) SELECT id, 'rtt', '2026-01-12', "
+                      "'2026-01-12', 1, 'acceptee', '2026-01-02' FROM utilisateurs "
+                      "WHERE nom = ?", (nom,))
+    connecter(client, "Marc")
+    noms = re.findall(r'<th scope="row">(.*?)</th>', calendrier(client, "2026-01"))
+    assert noms == ["Alice", "Bruno", "Élodie", "Zoé"]
+    html = client.get("/manager").get_data(as_text=True)
+    assert "Aussi absent(s) sur cette période : Élodie, Zoé</p>" in html
+
+
+def test_texte_cache_identique_au_titre(app, client):
+    deposer(app, client, "Alice", "2026-07-13", "2026-07-15")
+    connecter(client, "Marc")
+    html = calendrier(client, "2026-07")
+    for texte in ("Congés payés, en attente", "Jour férié"):
+        assert f'title="{texte}"><span class="visuellement-cache">{texte}</span></td>' in html
+    # Une case sans titre reste vide.
+    assert html.count('class="visuellement-cache"') == html.count("<td class=") - sum(
+        1 for classes in re.findall(r'<td class="([^"]*)"', html) if classes == "weekend")
+
+
+def test_titres_des_demi_journees(app, client):
+    deposer(app, client, "Alice", "2026-01-12", "2026-01-14",
+            debut_apres_midi="on", fin_matin="on")
+    connecter(client, "Marc")
+    alice = cellules(calendrier(client, "2026-01"), "Alice")
+    assert alice[12][1] == "Congés payés, en attente, après-midi"
+    assert alice[13][1] == "Congés payés, en attente"
+    assert alice[14][1] == "Congés payés, en attente, matin"
+
+
+def test_navigation_de_decembre_vers_janvier(app, client):
+    connecter(client, "Marc")
+    html = calendrier(client, "2026-12")
+    assert 'href="/manager/calendrier?mois=2027-01"' in html
+    assert "Janvier 2027" in calendrier(client, "2027-01")

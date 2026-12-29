@@ -29,7 +29,7 @@
         <tr>
           <th scope="row">{{ ligne['nom'] }}</th>
           {% for case in ligne['cases'] %}
-          <td{% if case['classes'] %} class="{{ case['classes'] }}"{% endif %}{% if case['titre'] %} title="{{ case['titre'] }}"{% endif %}></td>
+          <td{% if case['classes'] %} class="{{ case['classes'] }}"{% endif %}{% if case['titre'] %} title="{{ case['titre'] }}"{% endif %}>{% if case['titre'] %}<span class="visuellement-cache">{{ case['titre'] }}</span>{% endif %}</td>
           {% endfor %}
         </tr>
         {% endfor %}

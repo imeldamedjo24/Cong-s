@@ -273,13 +273,14 @@ def _case(jour, absence):
     attente = absence["statut"] == "en_attente"
     if attente:
         classes.append("attente")
+    titre = f"{TYPES[absence['type']]['libelle']}, {'en attente' if attente else 'acceptée'}"
     if absence["debut_apres_midi"] and jour.isoformat() == absence["date_debut"]:
         classes.append("demi-apres-midi")
+        titre += ", après-midi"
     if absence["fin_matin"] and jour.isoformat() == absence["date_fin"]:
         classes.append("demi-matin")
-    statut = "en attente" if attente else "acceptée"
-    return {"classes": " ".join(classes),
-            "titre": f"{TYPES[absence['type']]['libelle']}, {statut}"}
+        titre += ", matin"
+    return {"classes": " ".join(classes), "titre": titre}
 
 
 @bp.route("/manager/calendrier")

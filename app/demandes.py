@@ -1,5 +1,6 @@
 """Accès aux données des demandes et application des règles métier."""
 import os
+import unicodedata
 from datetime import date, datetime
 
 from app.justificatifs import enregistrer
@@ -134,11 +135,18 @@ def absences_entre(db, debut: date, fin: date):
     ).fetchall()
 
 
+def _cle_nom(ligne):
+    """Clé de tri qui ignore les accents et la casse (« Élodie » avant « Zoé »)."""
+    decompose = unicodedata.normalize("NFD", ligne["nom"])
+    sans_accents = "".join(c for c in decompose if not unicodedata.combining(c))
+    return sans_accents.casefold(), ligne["id"]
+
+
 def salaries_actifs(db):
-    return db.execute(
-        "SELECT id, nom FROM utilisateurs WHERE role = 'salarie' AND actif = 1 "
-        "ORDER BY nom COLLATE NOCASE, id"
+    lignes = db.execute(
+        "SELECT id, nom FROM utilisateurs WHERE role = 'salarie' AND actif = 1"
     ).fetchall()
+    return sorted(lignes, key=_cle_nom)
 
 
 def autres_absents(db, demande) -> list[str]:
@@ -147,11 +155,10 @@ def autres_absents(db, demande) -> list[str]:
         "SELECT DISTINCT utilisateurs.id, utilisateurs.nom FROM demandes "
         "JOIN utilisateurs ON utilisateurs.id = demandes.utilisateur_id "
         "WHERE utilisateurs.actif = 1 AND utilisateurs.id != ? "
-        "AND statut IN ('en_attente', 'acceptee') AND date_debut <= ? AND date_fin >= ? "
-        "ORDER BY utilisateurs.nom COLLATE NOCASE, utilisateurs.id",
+        "AND statut IN ('en_attente', 'acceptee') AND date_debut <= ? AND date_fin >= ?",
         (demande["utilisateur_id"], demande["date_fin"], demande["date_debut"]),
     ).fetchall()
-    return [ligne["nom"] for ligne in lignes]
+    return [ligne["nom"] for ligne in sorted(lignes, key=_cle_nom)]
 
 
 def annuler(db, demande_id, utilisateur_id):
