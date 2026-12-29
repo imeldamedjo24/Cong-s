@@ -165,6 +165,9 @@ Toutes les règles sont vérifiées côté serveur.
 - Pas d'envoi d'e-mails : les nouveautés ne s'affichent que dans l'application.
 - Pas de « mot de passe oublié » : c'est l'administrateur qui réinitialise le mot de passe.
 - Les types de congé sont définis dans le code.
+- Une même journée ne peut pas être partagée entre deux demandes (par exemple le matin en RTT et l'après-midi en congés payés).
+- Avant de changer le rôle d'un salarié, traitez ses demandes en attente : un manager ne peut plus annuler ses propres demandes depuis l'écran salarié.
+- Changer ou réinitialiser un mot de passe ne déconnecte pas les sessions déjà ouvertes ; pour couper l'accès immédiatement, désactivez le compte.
 - Jours fériés de métropole uniquement (ni Alsace-Moselle, ni outre-mer).
 - La `SECRET_KEY` vaut `"dev"` par défaut : en dehors de votre ordinateur, définissez une vraie clé dans la variable d'environnement `SECRET_KEY`.
 - C'est un projet d'apprentissage : n'y saisissez pas de vraies données personnelles (en particulier de vrais justificatifs médicaux).

@@ -72,7 +72,7 @@ def creer_demande(db, utilisateur_id, type_, debut, fin, motif, fichier,
         )
         if nb_jours > disponible:
             raise RegleViolee(
-                f"Solde insuffisant : il vous reste {formater_jours(disponible)} disponible(s)."
+                f"Solde insuffisant : il vous reste {formater_jours(max(disponible, 0))} disponible(s)."
             )
 
     chemin = nom_fichier = None
@@ -154,7 +154,7 @@ def autres_absents(db, demande) -> list[str]:
     lignes = db.execute(
         "SELECT DISTINCT utilisateurs.id, utilisateurs.nom FROM demandes "
         "JOIN utilisateurs ON utilisateurs.id = demandes.utilisateur_id "
-        "WHERE utilisateurs.actif = 1 AND utilisateurs.id != ? "
+        "WHERE utilisateurs.actif = 1 AND utilisateurs.role = 'salarie' AND utilisateurs.id != ? "
         "AND statut IN ('en_attente', 'acceptee') AND date_debut <= ? AND date_fin >= ?",
         (demande["utilisateur_id"], demande["date_fin"], demande["date_debut"]),
     ).fetchall()
