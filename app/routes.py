@@ -3,8 +3,8 @@ from datetime import date
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
                    request, send_from_directory, session, url_for)
 
-from app.auth import (connexion_requise, role_requis, utilisateur_courant,
-                      verifier_identifiants)
+from app.auth import (changer_mot_de_passe, connexion_requise, role_requis,
+                      utilisateur_courant, verifier_identifiants)
 from app.db import get_db
 from app.demandes import (annuler, creer_demande, decider, demandes_de, demandes_en_attente,
                           decisions_depuis, demandes_traitees, get_demande,
@@ -44,6 +44,24 @@ def connexion():
 def deconnexion():
     session.clear()
     return redirect(url_for("routes.connexion"))
+
+
+@bp.route("/compte", methods=["GET", "POST"])
+@connexion_requise
+def compte():
+    if request.method == "GET":
+        return render_template("compte.html")
+    try:
+        changer_mot_de_passe(
+            get_db(), utilisateur_courant()["id"],
+            request.form.get("mot_de_passe_actuel", ""),
+            request.form.get("nouveau_mot_de_passe", ""),
+            request.form.get("confirmation", ""),
+        )
+    except RegleViolee as erreur:
+        return render_template("compte.html", erreur=str(erreur)), 400
+    flash("Mot de passe modifié.", "succes")
+    return redirect(url_for("routes.compte"))
 
 
 def _page_erreur(message, statut):

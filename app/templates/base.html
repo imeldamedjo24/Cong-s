@@ -16,7 +16,7 @@
     </a>
     {% if utilisateur %}
       <div class="compte">
-        <span>{{ utilisateur['nom'] }}</span>
+        <a href="{{ url_for('routes.compte') }}">{{ utilisateur['nom'] }}</a>
         <a href="{{ url_for('routes.deconnexion') }}">Se déconnecter</a>
       </div>
     {% endif %}

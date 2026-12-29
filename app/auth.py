@@ -4,6 +4,7 @@ from flask import abort, redirect, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.db import get_db
+from app.regles import RegleViolee
 
 # Hachage factice : sert à dépenser le même temps de calcul quand l'e-mail est inconnu.
 HASH_FACTICE = generate_password_hash("mot de passe factice")
@@ -32,6 +33,25 @@ def verifier_identifiants(email, mot_de_passe):
     if not check_password_hash(utilisateur["mot_de_passe_hash"], mot_de_passe):
         return None
     return utilisateur
+
+
+def changer_mot_de_passe(db, utilisateur_id: int, actuel: str, nouveau: str,
+                         confirmation: str) -> None:
+    """Remplace le mot de passe après vérification de l'actuel ; lève RegleViolee."""
+    utilisateur = db.execute(
+        "SELECT mot_de_passe_hash FROM utilisateurs WHERE id = ?", (utilisateur_id,)
+    ).fetchone()
+    if not check_password_hash(utilisateur["mot_de_passe_hash"], actuel):
+        raise RegleViolee("Mot de passe actuel incorrect.")
+    if len(nouveau) < 8:
+        raise RegleViolee("Le nouveau mot de passe doit contenir au moins 8 caractères.")
+    if nouveau != confirmation:
+        raise RegleViolee("La confirmation ne correspond pas au nouveau mot de passe.")
+    with db:
+        db.execute(
+            "UPDATE utilisateurs SET mot_de_passe_hash = ? WHERE id = ?",
+            (generate_password_hash(nouveau), utilisateur_id),
+        )
 
 
 def connexion_requise(vue):

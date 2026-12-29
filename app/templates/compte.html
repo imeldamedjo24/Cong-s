@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block titre %}Mon compte{% endblock %}
+{% block contenu %}
+<h1>Mon compte</h1>
+<div class="page-compte">
+  <p class="identite"><strong>{{ utilisateur['nom'] }}</strong><br>{{ utilisateur['email'] }}</p>
+
+  <section class="panneau">
+    <h2>Changer mon mot de passe</h2>
+    {% if erreur %}
+      <p class="erreur">{{ erreur }}</p>
+    {% endif %}
+    <form method="post" action="{{ url_for('routes.compte') }}" class="formulaire-connexion">
+      <label class="champ-icone">
+        <span class="libelle">Mot de passe actuel</span>
+        <span class="saisie">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0zm3 4a1.5 1.5 0 0 0-1 2.6V18h2v-1.4a1.5 1.5 0 0 0-1-2.6z"/></svg>
+          <input type="password" name="mot_de_passe_actuel" autocomplete="current-password" required>
+        </span>
+      </label>
+      <label class="champ-icone">
+        <span class="libelle">Nouveau mot de passe (8 caractères minimum)</span>
+        <span class="saisie">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0zm3 4a1.5 1.5 0 0 0-1 2.6V18h2v-1.4a1.5 1.5 0 0 0-1-2.6z"/></svg>
+          <input type="password" name="nouveau_mot_de_passe" autocomplete="new-password" required>
+        </span>
+      </label>
+      <label class="champ-icone">
+        <span class="libelle">Confirmation du nouveau mot de passe</span>
+        <span class="saisie">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0zm3 4a1.5 1.5 0 0 0-1 2.6V18h2v-1.4a1.5 1.5 0 0 0-1-2.6z"/></svg>
+          <input type="password" name="confirmation" autocomplete="new-password" required>
+        </span>
+      </label>
+      <button type="submit" class="bouton-large">Enregistrer le mot de passe</button>
+    </form>
+  </section>
+</div>
+{% endblock %}
