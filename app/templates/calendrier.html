@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block titre %}Calendrier de l'équipe{% endblock %}
+{% block contenu %}
+<div class="titre-page">
+  <h1>Calendrier de l'équipe</h1>
+  <a href="{{ url_for('routes.manager') }}">Retour aux demandes</a>
+</div>
+
+<section class="panneau">
+  <nav class="mois" aria-label="Changer de mois">
+    <span>{% if precedent %}<a href="{{ url_for('routes.calendrier', mois=precedent) }}">← Mois précédent</a>{% endif %}</span>
+    <h2>{{ titre_mois }}</h2>
+    <span>{% if suivant %}<a href="{{ url_for('routes.calendrier', mois=suivant) }}">Mois suivant →</a>{% endif %}</span>
+  </nav>
+
+  {% if lignes %}
+  <div class="defilement">
+    <table class="calendrier">
+      <thead>
+        <tr>
+          <th scope="col">Salarié</th>
+          {% for jour in jours %}
+          <th scope="col">{{ 'LMMJVSD'[jour.weekday()] }}<br>{{ jour.day }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for ligne in lignes %}
+        <tr>
+          <th scope="row">{{ ligne['nom'] }}</th>
+          {% for case in ligne['cases'] %}
+          <td{% if case['classes'] %} class="{{ case['classes'] }}"{% endif %}{% if case['titre'] %} title="{{ case['titre'] }}"{% endif %}></td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="vide">Aucun salarié actif.</p>
+  {% endif %}
+
+  <ul class="legende">
+    {% for code, infos in types.items() %}
+    <li><i class="absence type-{{ code }}"></i>{{ infos['libelle'] }}</li>
+    {% endfor %}
+    <li><i class="absence attente"></i>En attente (hachuré)</li>
+  </ul>
+</section>
+{% endblock %}

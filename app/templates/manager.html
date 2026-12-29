@@ -5,7 +5,10 @@
 <p class="info">{{ nouvelles|length }} nouvelle{{ 's' if nouvelles|length > 1 }} demande{{ 's' if nouvelles|length > 1 }} depuis votre dernière visite.</p>
 {% endif %}
 
-<h1>Demandes de l'équipe</h1>
+<div class="titre-page">
+  <h1>Demandes de l'équipe</h1>
+  <a href="{{ url_for('routes.calendrier') }}">Voir le calendrier de l'équipe</a>
+</div>
 
 <h2>En attente de votre décision</h2>
 {% if en_attente %}
@@ -18,12 +21,17 @@
       <p class="meta">{{ types[d['type']]['libelle'] }}, {{ d|periode }}{{ d|demi_journees }}
         {% if d['justificatif_nom'] %} — <a href="{{ url_for('routes.justificatif', id=d['id']) }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</p>
       {% if d['motif'] %}<p class="commentaire">{{ d['motif'] }}</p>{% endif %}
+      {% if absents[d['id']] %}<p class="chevauchement">Aussi absent(s) sur cette période : {{ absents[d['id']]|join(', ') }}</p>{% endif %}
     </div>
-    <form class="decision" method="post" action="{{ url_for('routes.decider_demande', id=d['id']) }}">
-      <input type="text" name="commentaire" placeholder="Commentaire" aria-label="Commentaire (facultatif)">
-      <button type="submit" name="decision" value="accepter" class="accepter">Accepter</button>
-      <button type="submit" name="decision" value="refuser" class="refuser">Refuser</button>
-    </form>
+    {% if d['utilisateur_id'] == utilisateur['id'] %}
+    <div class="actions">Votre propre demande</div>
+    {% else %}
+      <form class="decision" method="post" action="{{ url_for('routes.decider_demande', id=d['id']) }}">
+        <input type="text" name="commentaire" placeholder="Commentaire" aria-label="Commentaire (facultatif)">
+        <button type="submit" name="decision" value="accepter" class="accepter">Accepter</button>
+        <button type="submit" name="decision" value="refuser" class="refuser">Refuser</button>
+      </form>
+    {% endif %}
   </li>
   {% endfor %}
 </ul>

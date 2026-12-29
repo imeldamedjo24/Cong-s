@@ -1,4 +1,6 @@
-from datetime import date
+import re
+from calendar import monthrange
+from datetime import date, timedelta
 
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
                    request, send_from_directory, session, url_for)
@@ -8,10 +10,11 @@ from app.admin import (ROLES, creer_compte, get_compte, lire_solde, lister_compt
 from app.auth import (changer_mot_de_passe, connexion_requise, role_requis,
                       utilisateur_courant, verifier_identifiants)
 from app.db import get_db
-from app.demandes import (annuler, creer_demande, decider, demandes_de, demandes_en_attente,
-                          decisions_depuis, demandes_traitees, get_demande,
-                          horodatage, ids_nouvelles_demandes, marquer_visite, soldes)
-from app.regles import TYPES, RegleViolee, formater_jours
+from app.demandes import (absences_entre, annuler, autres_absents, creer_demande, decider,
+                          demandes_de, demandes_en_attente, decisions_depuis,
+                          demandes_traitees, get_demande, horodatage, ids_nouvelles_demandes,
+                          marquer_visite, salaries_actifs, soldes)
+from app.regles import TYPES, RegleViolee, formater_jours, jours_feries
 
 bp = Blueprint("routes", __name__)
 
@@ -220,13 +223,94 @@ def manager():
     maintenant = horodatage()  # pris avant le calcul des nouveautés, pour ne rien rater entre les deux
     nouvelles = ids_nouvelles_demandes(db, utilisateur["derniere_visite"])
     marquer_visite(db, utilisateur["id"], maintenant)
+    en_attente = demandes_en_attente(db)
     return render_template(
         "manager.html",
         nouvelles=nouvelles,
         types=TYPES,
         statuts=STATUTS,
-        en_attente=demandes_en_attente(db),
+        en_attente=en_attente,
+        absents={d["id"]: autres_absents(db, d) for d in en_attente},
         traitees=demandes_traitees(db),
+    )
+
+
+MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+        "septembre", "octobre", "novembre", "décembre"]
+ANNEE_MIN, ANNEE_MAX = 1, 9998
+
+
+def _premier_du_mois(texte):
+    """Le 1er du mois « AAAA-MM », ou du mois courant si le texte n'est pas valide."""
+    trouve = re.fullmatch(r"([0-9]{4})-([0-9]{2})", texte)
+    if trouve:
+        annee, mois = int(trouve[1]), int(trouve[2])
+        if ANNEE_MIN <= annee <= ANNEE_MAX and 1 <= mois <= 12:
+            return date(annee, mois, 1)
+    return (current_app.config.get("AUJOURD_HUI") or date.today()).replace(day=1)
+
+
+def _lien_mois(jour):
+    """Valeur de `?mois=` pour le mois de `jour`, None hors des années acceptées."""
+    if ANNEE_MIN <= jour.year <= ANNEE_MAX:
+        return f"{jour.year:04d}-{jour.month:02d}"
+    return None
+
+
+def _case(jour, absence):
+    """Classes CSS et texte au survol d'une case du calendrier."""
+    ferie = jour in jours_feries(jour.year)
+    classes = []
+    if jour.weekday() >= 5:
+        classes.append("weekend")
+    if ferie:
+        classes.append("ferie")
+    # Les jours non ouvrés d'un congé restent grisés.
+    if classes or absence is None:
+        return {"classes": " ".join(classes), "titre": "Jour férié" if ferie else None}
+
+    classes = ["absence", "type-" + absence["type"]]
+    attente = absence["statut"] == "en_attente"
+    if attente:
+        classes.append("attente")
+    if absence["debut_apres_midi"] and jour.isoformat() == absence["date_debut"]:
+        classes.append("demi-apres-midi")
+    if absence["fin_matin"] and jour.isoformat() == absence["date_fin"]:
+        classes.append("demi-matin")
+    statut = "en attente" if attente else "acceptée"
+    return {"classes": " ".join(classes),
+            "titre": f"{TYPES[absence['type']]['libelle']}, {statut}"}
+
+
+@bp.route("/manager/calendrier")
+@role_requis("manager")
+def calendrier():
+    db = get_db()
+    premier = _premier_du_mois(request.args.get("mois", ""))
+    nb_jours = monthrange(premier.year, premier.month)[1]
+    jours = [premier.replace(day=n) for n in range(1, nb_jours + 1)]
+    absences = absences_entre(db, jours[0], jours[-1])
+
+    lignes = []
+    for salarie_ in salaries_actifs(db):
+        siennes = [a for a in absences if a["utilisateur_id"] == salarie_["id"]]
+        cases = []
+        for jour in jours:
+            absence = next(
+                (a for a in siennes
+                 if a["date_debut"] <= jour.isoformat() <= a["date_fin"]), None)
+            cases.append(_case(jour, absence))
+        lignes.append({"nom": salarie_["nom"], "cases": cases})
+
+    precedent = None
+    if premier > date.min:
+        precedent = _lien_mois(premier - timedelta(days=1))
+    suivant = _lien_mois(jours[-1] + timedelta(days=1))
+    return render_template(
+        "calendrier.html",
+        titre_mois=f"{MOIS[premier.month - 1].capitalize()} {premier.year}",
+        jours=jours, lignes=lignes, types=TYPES,
+        precedent=precedent, suivant=suivant,
     )
 
 

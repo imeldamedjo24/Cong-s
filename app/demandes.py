@@ -123,6 +123,37 @@ def demandes_traitees(db):
     )
 
 
+def absences_entre(db, debut: date, fin: date):
+    """Demandes en attente ou acceptées qui touchent la période, avec le nom."""
+    return db.execute(
+        "SELECT demandes.*, utilisateurs.nom FROM demandes "
+        "JOIN utilisateurs ON utilisateurs.id = demandes.utilisateur_id "
+        "WHERE statut IN ('en_attente', 'acceptee') AND date_debut <= ? AND date_fin >= ? "
+        "ORDER BY date_debut, demandes.id",
+        (fin.isoformat(), debut.isoformat()),
+    ).fetchall()
+
+
+def salaries_actifs(db):
+    return db.execute(
+        "SELECT id, nom FROM utilisateurs WHERE role = 'salarie' AND actif = 1 "
+        "ORDER BY nom COLLATE NOCASE, id"
+    ).fetchall()
+
+
+def autres_absents(db, demande) -> list[str]:
+    """Noms des autres comptes actifs absents (ou en attente) pendant la demande."""
+    lignes = db.execute(
+        "SELECT DISTINCT utilisateurs.id, utilisateurs.nom FROM demandes "
+        "JOIN utilisateurs ON utilisateurs.id = demandes.utilisateur_id "
+        "WHERE utilisateurs.actif = 1 AND utilisateurs.id != ? "
+        "AND statut IN ('en_attente', 'acceptee') AND date_debut <= ? AND date_fin >= ? "
+        "ORDER BY utilisateurs.nom COLLATE NOCASE, utilisateurs.id",
+        (demande["utilisateur_id"], demande["date_fin"], demande["date_debut"]),
+    ).fetchall()
+    return [ligne["nom"] for ligne in lignes]
+
+
 def annuler(db, demande_id, utilisateur_id):
     curseur = db.execute(
         "UPDATE demandes SET statut = 'annulee' "
