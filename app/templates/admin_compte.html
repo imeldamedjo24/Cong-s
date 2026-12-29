@@ -8,6 +8,8 @@
     <p class="erreur">{{ erreur }}</p>
   {% endif %}
   <form method="post" action="{{ url_for('routes.modifier_un_compte', id=compte['id']) }}" class="formulaire-demande">
+    <input type="hidden" name="solde_conges_payes_initial" value="{{ saisie['solde_conges_payes_initial'] }}">
+    <input type="hidden" name="solde_rtt_initial" value="{{ saisie['solde_rtt_initial'] }}">
     <div class="ligne-champs">
       <label>Nom <input type="text" name="nom" value="{{ saisie['nom'] }}" autocomplete="off" required></label>
       <label>E-mail <input type="email" name="email" value="{{ saisie['email'] }}" autocomplete="off" required></label>

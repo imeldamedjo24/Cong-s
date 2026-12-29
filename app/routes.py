@@ -241,7 +241,8 @@ def decider_demande(id):
         return redirect(url_for("routes.manager"))
     commentaire = request.form.get("commentaire", "").strip() or None
     try:
-        decider(get_db(), id, decision == "accepter", commentaire)
+        decider(get_db(), id, decision == "accepter", commentaire,
+                utilisateur_courant()["id"])
     except RegleViolee as erreur:
         flash(str(erreur), "erreur")
     else:
@@ -263,6 +264,11 @@ def _saisie_compte():
     """Champs communs aux deux formulaires de compte (jamais les mots de passe)."""
     champs = ("nom", "email", "role", "solde_conges_payes", "solde_rtt")
     return {champ: request.form.get(champ, "") for champ in champs}
+
+
+def _lire_solde_initial(texte):
+    """Le solde affiché à l'ouverture du formulaire, ou None s'il n'est pas fourni."""
+    return lire_solde(texte) if texte else None
 
 
 @bp.route("/admin")
@@ -298,15 +304,21 @@ def modifier_un_compte(id):
         saisie = dict(compte)
         for champ in ("solde_conges_payes", "solde_rtt"):
             saisie[champ] = formater_jours(compte[champ]).removesuffix(" j")
+            saisie[champ + "_initial"] = saisie[champ]
     else:
         saisie = _saisie_compte()
         saisie["actif"] = "actif" in request.form
+        # Gardés tels quels si le formulaire est réaffiché : ils datent de son ouverture.
+        for champ in ("solde_conges_payes_initial", "solde_rtt_initial"):
+            saisie[champ] = request.form.get(champ, "")
         try:
             modifier_compte(
                 get_db(), id, utilisateur_courant()["id"], saisie["nom"], saisie["email"],
                 saisie["role"], lire_solde(saisie["solde_conges_payes"]),
                 lire_solde(saisie["solde_rtt"]), saisie["actif"],
                 request.form.get("nouveau_mot_de_passe", ""),
+                solde_cp_initial=_lire_solde_initial(saisie["solde_conges_payes_initial"]),
+                solde_rtt_initial=_lire_solde_initial(saisie["solde_rtt_initial"]),
             )
         except RegleViolee as refus:
             erreur, statut = str(refus), 400

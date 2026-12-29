@@ -1,4 +1,6 @@
 import sqlite3
+from datetime import date
+from html.parser import HTMLParser
 
 import pytest
 
@@ -11,6 +13,9 @@ from tests.conftest import connecter
 REFUS_SOI = "Vous ne pouvez pas désactiver votre compte ni changer votre propre rôle."
 REFUS_SOLDES = ("Les soldes doivent être des nombres positifs, "
                 "par demi-journées (ex. 12,5).")
+
+
+REFUS_PLAFOND = "Les soldes ne peuvent pas dépasser 365 jours."
 
 
 def lire(app, email):
@@ -136,7 +141,8 @@ def test_formulaire_creation_soldes_par_defaut(admin):
     ({"solde_rtt": ""}, REFUS_SOLDES),
     ({"solde_rtt": "nan"}, REFUS_SOLDES),
     ({"solde_rtt": "inf"}, REFUS_SOLDES),
-    ({"solde_rtt": "1000000"}, REFUS_SOLDES),
+    ({"solde_rtt": "1000000"}, REFUS_PLAFOND),
+    ({"solde_conges_payes": "365,5"}, REFUS_PLAFOND),
     ({"mot_de_passe": "court12"}, "Le mot de passe doit contenir au moins 8 caractères."),
 ])
 def test_creation_refusee(admin, app, champs, message):
@@ -269,3 +275,79 @@ def test_base_sans_colonne_actif_refusee(tmp_path):
     connexion.close()
     with pytest.raises(RuntimeError, match="ancienne version"):
         create_app(config)
+
+
+def test_erreur_de_creation_visible_en_haut_de_page(admin):
+    texte = admin.post("/admin/comptes", data=nouveau(nom="")).get_data(as_text=True)
+    haut = texte.split("</h1>")[1].split("<ul")[0]
+    assert "Le nom est obligatoire." in haut
+    assert texte.count("Le nom est obligatoire.") == 2
+
+
+def champs_du_formulaire(client, app, qui):
+    """Ce que le navigateur renverrait depuis la page d'édition telle qu'elle s'affiche."""
+    page = client.get(f"/admin/comptes/{identifiant(app, qui)}").get_data(as_text=True)
+    lecteur = LecteurFormulaire()
+    lecteur.feed(page)
+    return lecteur.champs
+
+
+class LecteurFormulaire(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.champs, self.select = {}, None
+
+    def handle_starttag(self, balise, attributs):
+        a = dict(attributs)
+        if balise == "input" and (a.get("type") != "checkbox" or "checked" in a):
+            self.champs[a["name"]] = a.get("value", "on" if a["type"] == "checkbox" else "")
+        elif balise == "select":
+            self.select = a["name"]
+        elif balise == "option" and "selected" in a:
+            self.champs[self.select] = a["value"]
+
+
+def debiter_alice(app, jours):
+    """Comme une acceptation survenue pendant que le formulaire est ouvert."""
+    with app.app_context():
+        db = get_db()
+        db.execute("UPDATE utilisateurs SET solde_conges_payes = solde_conges_payes - ?"
+                   " WHERE email = 'alice@conges.local'", (jours,))
+        db.commit()
+
+
+def test_solde_non_touche_n_ecrase_pas_un_debit(admin, app):
+    formulaire = champs_du_formulaire(admin, app, "Alice")
+    app.config["AUJOURD_HUI"] = date(2026, 1, 5)
+    salarie, manager = app.test_client(), app.test_client()
+    connecter(salarie, "Alice")
+    salarie.post("/salarie/demandes", data={
+        "type": "conges_payes", "date_debut": "2026-01-12",
+        "date_fin": "2026-01-16", "motif": ""})
+    connecter(manager, "Marc")
+    manager.post("/demandes/1/decider", data={"decision": "accepter"})
+    formulaire["nom"] = "Alicia"
+    admin.post(f"/admin/comptes/{identifiant(app, 'Alice')}", data=formulaire)
+    alice = lire(app, "alice@conges.local")
+    assert (alice["nom"], alice["solde_conges_payes"], alice["solde_rtt"]) == ("Alicia", 20, 10)
+
+
+def test_solde_modifie_est_ecrit(admin, app):
+    formulaire = champs_du_formulaire(admin, app, "Alice")
+    debiter_alice(app, 5)
+    formulaire["solde_rtt"] = "3,5"
+    admin.post(f"/admin/comptes/{identifiant(app, 'Alice')}", data=formulaire)
+    alice = lire(app, "alice@conges.local")
+    assert (alice["solde_conges_payes"], alice["solde_rtt"]) == (20, 3.5)
+
+
+def test_solde_initial_conserve_apres_une_erreur(admin, app):
+    formulaire = champs_du_formulaire(admin, app, "Alice")
+    debiter_alice(app, 5)
+    formulaire["nom"] = ""
+    page = admin.post(f"/admin/comptes/{identifiant(app, 'Alice')}", data=formulaire)
+    lecteur = LecteurFormulaire()
+    lecteur.feed(page.get_data(as_text=True))
+    lecteur.champs["nom"] = "Alicia"
+    admin.post(f"/admin/comptes/{identifiant(app, 'Alice')}", data=lecteur.champs)
+    assert lire(app, "alice@conges.local")["solde_conges_payes"] == 20

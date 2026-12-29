@@ -113,7 +113,8 @@ def _demandes_avec_nom(db, condition, ordre):
 
 
 def demandes_en_attente(db):
-    return _demandes_avec_nom(db, "demandes.statut = 'en_attente'", "demandes.cree_le, demandes.id")
+    return _demandes_avec_nom(db, "demandes.statut = 'en_attente' AND utilisateurs.actif = 1",
+                             "demandes.cree_le, demandes.id")
 
 
 def demandes_traitees(db):
@@ -133,7 +134,7 @@ def annuler(db, demande_id, utilisateur_id):
         raise RegleViolee("Seule une de vos demandes en attente peut être annulée.")
 
 
-def decider(db, demande_id, accepter, commentaire):
+def decider(db, demande_id, accepter, commentaire, decideur_id=None):
     demande = get_demande(db, demande_id)
     if demande is None:
         raise RegleViolee("Demande introuvable.")
@@ -146,12 +147,23 @@ def decider(db, demande_id, accepter, commentaire):
         )
         if curseur.rowcount != 1:
             raise RegleViolee("Cette demande a déjà été traitée.")
+        # Vérifié après l'UPDATE, dans la même transaction : un refus annule tout.
+        if demande["utilisateur_id"] == decideur_id:
+            raise RegleViolee("Vous ne pouvez pas traiter votre propre demande.")
+        actif = db.execute(
+            "SELECT actif FROM utilisateurs WHERE id = ?", (demande["utilisateur_id"],)
+        ).fetchone()[0]
+        if not actif:
+            raise RegleViolee("Ce compte est désactivé.")
         colonne = TYPES[demande["type"]]["solde"]
         if accepter and colonne:
-            db.execute(
-                f"UPDATE utilisateurs SET {colonne} = {colonne} - ? WHERE id = ?",
-                (demande["nb_jours"], demande["utilisateur_id"]),
+            debit = db.execute(
+                f"UPDATE utilisateurs SET {colonne} = {colonne} - ? "
+                f"WHERE id = ? AND {colonne} >= ?",
+                (demande["nb_jours"], demande["utilisateur_id"], demande["nb_jours"]),
             )
+            if debit.rowcount != 1:
+                raise RegleViolee("Solde insuffisant pour accepter cette demande.")
         db.commit()
     except Exception:
         db.rollback()
@@ -161,7 +173,9 @@ def decider(db, demande_id, accepter, commentaire):
 def ids_nouvelles_demandes(db, depuis):
     """Ids des demandes en attente créées après `depuis` (toutes si None)."""
     lignes = db.execute(
-        "SELECT id FROM demandes WHERE statut = 'en_attente' AND (? IS NULL OR cree_le > ?)",
+        "SELECT demandes.id FROM demandes "
+        "JOIN utilisateurs ON utilisateurs.id = demandes.utilisateur_id "
+        "WHERE statut = 'en_attente' AND actif = 1 AND (? IS NULL OR cree_le > ?)",
         (depuis, depuis),
     ).fetchall()
     return {ligne["id"] for ligne in lignes}

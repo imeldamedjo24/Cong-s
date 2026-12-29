@@ -2,6 +2,9 @@
 {% block titre %}Gestion des comptes{% endblock %}
 {% block contenu %}
 <h1>Gestion des comptes</h1>
+{% if erreur %}
+  <p class="erreur">{{ erreur }}</p>
+{% endif %}
 
 <ul class="demandes">
   {% for c in comptes %}
