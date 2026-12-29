@@ -1,15 +1,63 @@
 # Application de demande de congés
 
-Petite application web locale, écrite en Python avec Flask : un salarié demande des congés, un manager les accepte ou les refuse. Projet personnel réalisé pour s'entraîner (back-end, SQLite, règles métier, tests).
+Application web écrite en Python avec Flask : un salarié demande des congés, un manager les accepte ou les refuse, un administrateur gère les comptes. L'interface est entièrement en français. C'est un projet personnel, réalisé pour m'entraîner (back-end, SQLite, règles métier, sécurité de base, tests).
+
+## Aperçu
+
+![Page de connexion](docs/captures/connexion.jpg)
+*Connexion par e-mail et mot de passe.*
+
+![Espace salarié](docs/captures/salarie.jpg)
+*Salarié : soldes (un rond par jour), décision reçue et nouvelle demande.*
+
+![Espace manager](docs/captures/manager.jpg)
+*Manager : demandes en attente, alertes de chevauchement et historique.*
+
+![Calendrier de l'équipe](docs/captures/calendrier.jpg)
+*Calendrier de l'équipe : les absences du mois, les demandes en attente sont hachurées.*
+
+![Gestion des comptes](docs/captures/admin.jpg)
+*Administrateur : liste des comptes et création d'un nouveau compte.*
 
 ## Fonctionnalités
 
-- **Connexion** par e-mail et mot de passe (mots de passe stockés hachés). Chaque utilisateur accède à son propre compte ; l'écran affiché dépend de son rôle.
-- **Salarié** : voir ses soldes, déposer une demande, suivre ses statuts, annuler une demande en attente. Un bandeau indique les demandes acceptées ou refusées depuis sa dernière visite (rien à la toute première connexion).
-- **Manager** : voir les demandes en attente, ouvrir les justificatifs, accepter ou refuser (avec un commentaire facultatif), consulter l'historique. Un message compte les nouvelles demandes depuis sa dernière visite, et chacune porte l'étiquette « Nouveau ».
-- Quatre types de congé : congés payés, RTT, maladie et événement familial.
-- Justificatif (PDF, JPG ou PNG, 5 Mo maximum, message en français au-delà) obligatoire pour la maladie et l'événement familial.
-- Interface entièrement en français.
+**Pour tous**
+
+- Connexion par e-mail et mot de passe (mots de passe stockés hachés). L'écran affiché dépend du rôle.
+- Page **Mon compte** (clic sur son prénom) pour changer son mot de passe (8 caractères minimum).
+
+**Salarié**
+
+- Voir ses soldes de congés payés et de RTT, avec les jours en attente.
+- Déposer une demande : congés payés, RTT, maladie ou événement familial, avec **demi-journées** possibles.
+- Joindre un **justificatif** (PDF, JPG ou PNG, 5 Mo maximum), obligatoire pour la maladie et l'événement familial.
+- Suivre ses demandes et annuler celles qui sont en attente.
+- Un bandeau indique les demandes acceptées ou refusées **depuis la dernière visite**.
+
+**Manager**
+
+- Traiter les demandes en attente : accepter ou refuser, avec un commentaire facultatif.
+- Ouvrir les justificatifs et consulter l'historique.
+- Être prévenu des **nouvelles demandes** depuis sa dernière visite (étiquette « Nouveau »).
+- Voir une **alerte de chevauchement** quand d'autres personnes sont absentes sur la même période.
+- Consulter le **calendrier de l'équipe**, mois par mois (week-ends et jours fériés grisés).
+
+**Administrateur**
+
+- Créer un compte (salarié, manager ou administrateur).
+- Modifier le nom, l'e-mail, le rôle et les soldes d'un compte.
+- Réinitialiser un mot de passe, désactiver ou réactiver un compte.
+
+## Comptes de démonstration
+
+| Nom    | E-mail              | Mot de passe | Rôle           |
+|--------|---------------------|--------------|----------------|
+| Alice  | alice@conges.local  | alice2026    | salariée       |
+| Bruno  | bruno@conges.local  | bruno2026    | salarié        |
+| Marc   | marc@conges.local   | marc2026     | manager        |
+| Sophie | sophie@conges.local | sophie2026   | administratrice |
+
+Ce sont des mots de passe de démonstration, stockés hachés dans la base.
 
 ## Installation
 
@@ -41,19 +89,11 @@ pip install -r requirements.txt
 flask --app app run --debug
 ```
 
-Puis ouvrir http://127.0.0.1:5000 dans le navigateur et se connecter avec l'un des comptes de démonstration :
+Puis ouvrir http://127.0.0.1:5000 dans le navigateur et se connecter avec l'un des comptes de démonstration. L'option `--debug` sert uniquement à développer sur son ordinateur.
 
-| Nom   | E-mail             | Mot de passe | Rôle    |
-|-------|--------------------|--------------|---------|
-| Alice | alice@conges.local | alice2026    | salarié |
-| Bruno | bruno@conges.local | bruno2026    | salarié |
-| Marc  | marc@conges.local  | marc2026     | manager |
+Les données (base SQLite et justificatifs) sont dans le dossier `instance/`, créé au premier lancement. **Pour remettre la démo à zéro**, arrêter l'application et supprimer le dossier `instance/` : il sera recréé avec les quatre comptes et des soldes neufs.
 
-Ce sont des mots de passe de démonstration, stockés hachés dans la base.
-
-**Mise à jour** : si vous aviez lancé l'ancienne version, supprimez le dossier `instance/` avant de relancer (la base n'a pas les comptes de connexion).
-
-Les données (base SQLite et justificatifs) sont dans le dossier `instance/`, créé au premier lancement. **Pour remettre la démo à zéro**, arrêter l'application et supprimer le dossier `instance/` : il sera recréé avec Alice, Bruno et Marc et des soldes neufs.
+**Mise à jour** : si vous aviez lancé une version précédente, supprimez le dossier `instance/` : la structure de la base a changé.
 
 ## Tests
 
@@ -68,43 +108,125 @@ app/
   __init__.py          fabrique de l'application (create_app)
   db.py                connexion SQLite, création du schéma, utilisateurs initiaux
   schema.sql           tables utilisateurs et demandes
-  regles.py            règles métier pures (types, jours ouvrés, validation des dates)
+  regles.py            règles métier pures (types, jours fériés, jours ouvrés, dates)
   justificatifs.py     contrôle (extension, signature, taille) et enregistrement des fichiers
-  demandes.py          accès aux données : création, soldes, annulation, décision
-  auth.py              connexion (vérification du mot de passe), utilisateur courant, décorateurs de rôle
-  routes.py            les pages (connexion, salarié, manager, téléchargement)
-  templates/           pages HTML (Jinja) : connexion.html, salarie.html, manager.html…
+  demandes.py          accès aux données : demandes, soldes, annulation, décision
+  admin.py             gestion des comptes : données et validations
+  auth.py              connexion, mot de passe, utilisateur courant, contrôle des rôles
+  routes.py            les pages (connexion, mon compte, salarié, manager, calendrier, admin)
+  templates/           pages HTML (Jinja) : connexion, compte, salarie, manager,
+                       calendrier, admin, admin_compte, erreur, base
   static/              style.css et formulaire.js (affiche le champ justificatif)
-tests/                 tests pytest, un fichier par domaine (dont test_nouveautes.py)
+tests/                 tests pytest, un fichier par domaine (dont test_admin.py,
+                       test_compte.py et test_calendrier.py)
+docs/captures/         captures d'écran de ce README
+wsgi.py                point d'entrée pour un serveur de production
 requirements.txt       flask, pytest
 ```
 
 ## Règles métier
 
-- Soldes initiaux par salarié : 25 jours de congés payés et 10 jours de RTT.
-- Seuls les jours du lundi au vendredi sont comptés.
+**Jours et soldes**
+
+- Soldes initiaux d'un salarié : 25 jours de congés payés et 10 jours de RTT.
+- Seuls les jours du lundi au vendredi sont comptés, **hors jours fériés** de France métropolitaine (les 11 jours, dont ceux qui dépendent de Pâques).
+- **Demi-journées** : « Je commence l'après-midi » et « Je termine à midi » retirent chacune 0,5 jour. Pour une seule journée, une seule des deux cases.
 - La date de fin ne peut pas précéder la date de début, et la période doit contenir au moins un jour ouvré.
 - Congés payés et RTT : pas de début dans le passé, solde suffisant.
 - Maladie et événement familial : pas de solde, dates passées autorisées, justificatif obligatoire.
-- Aucune demande ne peut chevaucher une autre demande en attente ou acceptée.
+
+**Demandes**
+
+- Une personne ne peut pas avoir deux demandes (en attente ou acceptées) qui se chevauchent. Entre collègues, le chevauchement est seulement signalé au manager.
 - Seul le salarié peut annuler sa demande, et seulement tant qu'elle est en attente.
 - Une demande déjà traitée ne peut plus être acceptée ou refusée (pas de double débit).
+- Personne ne peut traiter sa propre demande.
 - Les demandes ne sont jamais supprimées (statuts : en attente, acceptée, refusée, annulée).
-- Toutes les règles sont vérifiées côté serveur.
+
+**Comptes**
+
+- Chaque e-mail est unique. Les soldes vont de 0 à 365 jours, par demi-journées.
+- Un compte désactivé ne peut plus se connecter et sa session ouverte est fermée. Ses demandes restent dans l'historique.
+- Un administrateur ne peut ni se désactiver ni changer son propre rôle.
+
+Toutes les règles sont vérifiées côté serveur.
 
 ## Choix de conception
 
 - Pages générées par le serveur (Jinja), avec un tout petit JavaScript seulement pour afficher le champ justificatif. Pas de framework front.
-- Les jours **en attente sont réservés** dans le calcul du solde. L'écran salarié affiche le solde réel et les jours en attente, par exemple « Congés payés 18 j (dont 5 j en attente) ».
+- Les jours **en attente sont réservés** dans le calcul du solde disponible.
+- Les jours fériés sont calculés en Python, sans bibliothèque supplémentaire.
 - Le manager peut accepter une demande dont la date de début est passée pendant l'attente : la règle sur les dates passées ne s'applique qu'à l'envoi.
-- Le serveur vérifie l'extension du fichier **et** ses premiers octets (PDF, JPG, PNG) ; renommer un fichier ne suffit pas. Sur disque, le nom est toujours aléatoire.
-- Seuls les types qui exigent un justificatif l'acceptent ; pour les autres, un fichier envoyé est ignoré.
-- Pas de remise à zéro annuelle des soldes en version 1.
+- Le serveur vérifie l'extension du fichier **et** ses premiers octets ; renommer un fichier ne suffit pas. Sur disque, le nom est toujours aléatoire.
+- Pas de remise à zéro annuelle des soldes.
 
-## Limites et suite
+## Limites
 
 - Pas d'envoi d'e-mails : les nouveautés ne s'affichent que dans l'application.
-- Pas de changement de mot de passe ni d'inscription : les comptes sont ceux de la démo (gestion des comptes prévue avec le rôle administrateur en version 2).
-- La `SECRET_KEY` vaut `"dev"` par défaut : hors de la machine locale, définissez une vraie clé dans la variable d'environnement `SECRET_KEY`.
-- Pas de jours fériés ni de demi-journées.
-- Un **rôle administrateur** (gestion des utilisateurs et des soldes) est prévu pour la version 2.
+- Pas de « mot de passe oublié » : c'est l'administrateur qui réinitialise le mot de passe.
+- Les types de congé sont définis dans le code.
+- Jours fériés de métropole uniquement (ni Alsace-Moselle, ni outre-mer).
+- La `SECRET_KEY` vaut `"dev"` par défaut : en dehors de votre ordinateur, définissez une vraie clé dans la variable d'environnement `SECRET_KEY`.
+- C'est un projet d'apprentissage : n'y saisissez pas de vraies données personnelles (en particulier de vrais justificatifs médicaux).
+
+## Mettre l'appli en ligne sur PythonAnywhere (gratuit)
+
+PythonAnywhere héberge des applications Flask. Dans la suite, remplacez `<pseudo>` par votre nom d'utilisateur PythonAnywhere.
+
+> **Attention :** les mots de passe de démonstration sont écrits dans ce README. Une fois l'appli en ligne, n'importe qui peut les essayer : faites l'étape 7 tout de suite.
+
+**1. Créer un compte** sur https://www.pythonanywhere.com, avec l'offre gratuite « Beginner ».
+
+**2. Récupérer le code.** Onglet **Consoles** → **Bash**, puis :
+
+```bash
+git clone https://github.com/imeldamedjo24/Cong-s.git
+cd Cong-s
+mkvirtualenv --python=python3.11 conges
+pip install -r requirements.txt
+```
+
+Vous pouvez choisir une autre version de Python proposée par PythonAnywhere (3.11 ou plus récente) : notez-la, il faudra choisir la même à l'étape 3.
+
+**3. Créer l'application web.** Onglet **Web** → **Add a new web app** → **Manual configuration** (pas « Flask ») → la même version de Python. Puis, sur la page de l'onglet Web, renseignez :
+
+- **Source code** : `/home/<pseudo>/Cong-s`
+- **Virtualenv** : `/home/<pseudo>/.virtualenvs/conges`
+
+**4. Générer une clé secrète.** Dans la console Bash :
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Copiez la longue chaîne affichée.
+
+**5. Configurer le fichier WSGI.** Dans l'onglet **Web**, cliquez sur le lien **WSGI configuration file**, remplacez tout son contenu par ceci, puis enregistrez (**Save**) :
+
+```python
+import os
+import sys
+
+dossier = "/home/<pseudo>/Cong-s"
+if dossier not in sys.path:
+    sys.path.insert(0, dossier)
+
+os.environ["SECRET_KEY"] = "<une longue chaîne aléatoire>"
+
+from app import create_app
+
+application = create_app()
+```
+
+La clé secrète reste dans ce fichier, sur le serveur : ne la mettez jamais sur GitHub.
+
+**6. Lancer.** Dans l'onglet **Web**, activez **Force HTTPS**, cliquez sur le bouton vert **Reload**, puis ouvrez `https://<pseudo>.pythonanywhere.com`.
+
+**7. Changer les mots de passe de démonstration.** Connectez-vous avec chacun des quatre comptes et changez son mot de passe dans **Mon compte** (ou connectez-vous avec Sophie et réinitialisez les autres depuis « Gestion des comptes »). N'oubliez pas celui de Sophie.
+
+**À savoir**
+
+- L'offre gratuite permet **une seule** application web. Il faut la prolonger régulièrement depuis l'onglet **Web** (bouton de prolongation), environ une fois par mois, sinon elle est désactivée.
+- Les données de la démo sont dans `/home/<pseudo>/Cong-s/instance/`, sur le serveur.
+- En cas d'erreur, consultez le fichier **Error log** (lien dans l'onglet Web).
+- **Mettre à jour** après un changement sur GitHub : dans la console Bash, `cd ~/Cong-s` puis `git pull`, et **Reload** dans l'onglet Web. Si la structure de la base a changé, supprimez d'abord le dossier `instance/` (les données en ligne sont alors perdues).
