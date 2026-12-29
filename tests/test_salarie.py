@@ -148,3 +148,62 @@ def test_commentaire_du_manager_visible_meme_si_acceptee(app, alice):
     connecter(marc, "Marc")
     marc.post("/demandes/1/decider", data={"decision": "accepter", "commentaire": "Bonnes vacances"})
     assert "Bonnes vacances" in alice.get("/salarie").get_data(as_text=True)
+
+
+def texte(reponse):
+    return html_module.unescape(reponse.get_data(as_text=True))
+
+
+def test_formulaire_propose_les_demi_journees(alice):
+    html = texte(alice.get("/salarie"))
+    assert 'name="debut_apres_midi"' in html
+    assert 'name="fin_matin"' in html
+    assert "Je commence l'après-midi" in html
+    assert "Je termine à midi" in html
+    assert '<i class="demi' not in html
+
+
+def test_demande_avec_demi_journee_affichee(app, alice):
+    alice.post("/salarie/demandes", data=demande(debut_apres_midi="1"))
+    html = texte(alice.get("/salarie"))
+    assert '<div class="duree">4,5 j</div>' in html
+    assert "dont 4,5 j en attente" in html
+    assert "12/01–16/01 (début l'après-midi)" in html
+    marc = app.test_client()
+    connecter(marc, "Marc")
+    html = texte(marc.get("/manager"))
+    assert "4,5 j" in html
+    assert "12/01–16/01 (début l'après-midi)" in html
+
+
+@pytest.mark.parametrize("fin, cases, mention", [
+    ("2026-01-16", {"debut_apres_midi": "1", "fin_matin": "1"},
+     "12/01–16/01 (début l'après-midi, fin à midi)"),
+    ("2026-01-16", {"fin_matin": "1"}, "12/01–16/01 (fin à midi)"),
+    ("2026-01-12", {"debut_apres_midi": "1"}, "12/01–12/01 (après-midi)"),
+    ("2026-01-12", {"fin_matin": "1"}, "12/01–12/01 (matin)"),
+])
+def test_mention_des_demi_journees(alice, fin, cases, mention):
+    alice.post("/salarie/demandes", data=demande(fin=fin, **cases))
+    assert mention in texte(alice.get("/salarie"))
+
+
+def test_deux_cases_un_seul_jour_refusees_et_cases_conservees(alice):
+    reponse = alice.post("/salarie/demandes", data=demande(
+        fin="2026-01-12", debut_apres_midi="1", fin_matin="1"))
+    assert reponse.status_code == 400
+    html = texte(reponse)
+    assert "Pour une seule journée, cochez au plus une demi-journée." in html
+    assert 'name="debut_apres_midi" value="1" checked' in html
+    assert 'name="fin_matin" value="1" checked' in html
+
+
+def test_solde_avec_demi_journee(app, alice):
+    with app.app_context():
+        db = get_db()
+        db.execute("UPDATE utilisateurs SET solde_conges_payes = 2.5, solde_rtt = 0")
+        db.commit()
+    html = texte(alice.get("/salarie"))
+    assert "Congés payés 2,5 j" in html
+    assert "RTT 0 j" in html
+    assert html.count('<i class="demi"></i>') == 1

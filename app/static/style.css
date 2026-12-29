@@ -234,6 +234,13 @@ label { display: grid; gap: 0.2rem; font-weight: 600; font-size: 0.85rem; color:
   box-shadow: inset 0 0 0 2px var(--couleur);
 }
 
+.jours i.demi { background: linear-gradient(90deg, var(--couleur) 50%, #fff 50%); box-shadow: inset 0 0 0 2px var(--couleur); }
+.jours i.demi.attente {
+  background:
+    linear-gradient(90deg, transparent 50%, #fff 50%),
+    repeating-linear-gradient(-45deg, var(--couleur) 0 3px, #fff 3px 6px);
+}
+
 /* ---------- Formulaire de demande ---------- */
 
 .formulaire-demande { display: grid; gap: 1.3rem; }
@@ -243,6 +250,9 @@ label { display: grid; gap: 0.2rem; font-weight: 600; font-size: 0.85rem; color:
   gap: 1.3rem;
 }
 .formulaire-demande button { justify-self: start; }
+.demi-journees { display: flex; flex-wrap: wrap; gap: 0.6rem 2rem; }
+.case { display: flex; align-items: center; gap: 0.5rem; }
+.case input { width: auto; accent-color: var(--turquoise); }
 
 /* ---------- Listes de demandes ---------- */
 

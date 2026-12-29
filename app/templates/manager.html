@@ -12,10 +12,10 @@
 <ul class="demandes">
   {% for d in en_attente %}
   <li class="demande type-{{ d['type'] }}">
-    <div class="duree">{{ d['nb_jours'] }} j</div>
+    <div class="duree">{{ d['nb_jours']|jours }}</div>
     <div class="corps">
       <p class="titre">{{ d['nom'] }}{% if d['id'] in nouvelles %} <span class="badge">Nouveau</span>{% endif %}</p>
-      <p class="meta">{{ types[d['type']]['libelle'] }}, {{ d|periode }}
+      <p class="meta">{{ types[d['type']]['libelle'] }}, {{ d|periode }}{{ d|demi_journees }}
         {% if d['justificatif_nom'] %} — <a href="{{ url_for('routes.justificatif', id=d['id']) }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</p>
       {% if d['motif'] %}<p class="commentaire">{{ d['motif'] }}</p>{% endif %}
     </div>
@@ -36,10 +36,10 @@
 <ul class="demandes">
   {% for d in traitees %}
   <li class="demande type-{{ d['type'] }}">
-    <div class="duree">{{ d['nb_jours'] }} j</div>
+    <div class="duree">{{ d['nb_jours']|jours }}</div>
     <div class="corps">
       <p class="titre">{{ d['nom'] }}</p>
-      <p class="meta">{{ types[d['type']]['libelle'] }}, {{ d|periode }}
+      <p class="meta">{{ types[d['type']]['libelle'] }}, {{ d|periode }}{{ d|demi_journees }}
         {% if d['justificatif_nom'] %} — <a href="{{ url_for('routes.justificatif', id=d['id']) }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</p>
       {% if d['commentaire'] %}<p class="commentaire">« {{ d['commentaire'] }} »</p>{% endif %}
     </div>

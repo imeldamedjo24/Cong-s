@@ -9,7 +9,7 @@ from app.db import get_db
 from app.demandes import (annuler, creer_demande, decider, demandes_de, demandes_en_attente,
                           decisions_depuis, demandes_traitees, get_demande,
                           horodatage, ids_nouvelles_demandes, marquer_visite, soldes)
-from app.regles import TYPES, RegleViolee
+from app.regles import TYPES, RegleViolee, formater_jours
 
 bp = Blueprint("routes", __name__)
 
@@ -81,6 +81,25 @@ def periode(demande):
     return f"{debut[8:10]}/{debut[5:7]}–{fin[8:10]}/{fin[5:7]}"
 
 
+bp.add_app_template_filter(formater_jours, "jours")
+
+
+@bp.app_template_filter("demi_journees")
+def demi_journees(demande):
+    """Mention à placer après la période, vide pour des journées entières."""
+    apres_midi, matin = demande["debut_apres_midi"], demande["fin_matin"]
+    if not apres_midi and not matin:
+        return ""
+    if demande["date_debut"] == demande["date_fin"]:
+        return " (après-midi)" if apres_midi else " (matin)"
+    mentions = []
+    if apres_midi:
+        mentions.append("début l'après-midi")
+    if matin:
+        mentions.append("fin à midi")
+    return f" ({', '.join(mentions)})"
+
+
 def _page_salarie(statut=200, erreur=None, saisie=None, visite=False):
     """`visite=True` pour un vrai affichage (GET) : bandeaux de décisions puis visite notée."""
     db = get_db()
@@ -116,6 +135,8 @@ def nouvelle_demande():
         "date_debut": request.form.get("date_debut", ""),
         "date_fin": request.form.get("date_fin", ""),
         "motif": request.form.get("motif", "").strip(),
+        "debut_apres_midi": "debut_apres_midi" in request.form,
+        "fin_matin": "fin_matin" in request.form,
     }
     try:
         debut = date.fromisoformat(saisie["date_debut"])
@@ -133,6 +154,7 @@ def nouvelle_demande():
             get_db(), utilisateur_courant()["id"], saisie["type"], debut, fin,
             saisie["motif"], fichier, current_app.config["UPLOAD_FOLDER"],
             current_app.config.get("AUJOURD_HUI") or date.today(),
+            debut_apres_midi=saisie["debut_apres_midi"], fin_matin=saisie["fin_matin"],
         )
     except RegleViolee as erreur:
         return _page_salarie(400, str(erreur), saisie)

@@ -64,7 +64,7 @@ def test_solde_insuffisant(app, db):
 def test_jours_en_attente_reserves(app, db):
     creer(app, db, debut=date(2027, 1, 11), fin=date(2027, 1, 29))  # 15 j
     creer(app, db, debut=date(2027, 2, 1), fin=date(2027, 2, 5))    # 5 j -> 20 j
-    with pytest.raises(RegleViolee, match=r"il vous reste 5 jour\(s\)"):
+    with pytest.raises(RegleViolee, match=r"il vous reste 5 j disponible"):
         creer(app, db, debut=date(2027, 3, 1), fin=date(2027, 3, 12))  # 10 j
 
 
@@ -174,3 +174,34 @@ def test_soldes_et_listes(app, db):
     assert len(demandes.demandes_de(db, id_de(db, "Alice"))) == 1
     assert demandes.demandes_en_attente(db)[0]["nom"] == "Alice"
     assert demandes.demandes_traitees(db) == []
+
+
+def test_demi_journee_debitee_une_seule_fois(app, db):
+    jour = date(2027, 1, 11)
+    demande_id = demandes.creer_demande(
+        db, id_de(db, "Alice"), "conges_payes", jour, jour, "", None,
+        app.config["UPLOAD_FOLDER"], AUJOURD_HUI, debut_apres_midi=True,
+    )
+    demande = demandes.get_demande(db, demande_id)
+    assert (demande["nb_jours"], demande["debut_apres_midi"], demande["fin_matin"]) == (0.5, 1, 0)
+    demandes.decider(db, demande_id, True, "")
+    with pytest.raises(RegleViolee, match="déjà été traitée"):
+        demandes.decider(db, demande_id, True, "")
+    assert solde_cp(db) == 24.5
+
+
+def test_case_sur_jour_non_ouvre_non_enregistree(app, db):
+    demande_id = demandes.creer_demande(
+        db, id_de(db, "Alice"), "conges_payes", date(2027, 1, 16), date(2027, 1, 23),
+        "", None, app.config["UPLOAD_FOLDER"], AUJOURD_HUI,
+        debut_apres_midi=True, fin_matin=True,
+    )
+    demande = demandes.get_demande(db, demande_id)
+    assert (demande["nb_jours"], demande["debut_apres_midi"], demande["fin_matin"]) == (5, 0, 0)
+
+
+def test_message_de_solde_avec_demi_journee(app, db):
+    db.execute("UPDATE utilisateurs SET solde_conges_payes = 2.5")
+    db.commit()
+    with pytest.raises(RegleViolee, match=r"il vous reste 2,5 j disponible\(s\)\."):
+        creer(app, db)

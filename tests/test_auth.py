@@ -140,3 +140,16 @@ def test_ancienne_base_message_clair(tmp_path):
     with pytest.raises(RuntimeError, match="ancienne version"):
         create_app({"TESTING": True, "DATABASE": str(chemin),
                     "UPLOAD_FOLDER": str(tmp_path / "uploads")})
+
+
+def test_base_sans_demi_journees_refusee(tmp_path):
+    chemin = tmp_path / "ancienne.db"
+    connexion = sqlite3.connect(chemin)
+    connexion.executescript(
+        "CREATE TABLE utilisateurs (id INTEGER PRIMARY KEY, email TEXT);"
+        "CREATE TABLE demandes (id INTEGER PRIMARY KEY, nb_jours INTEGER);"
+    )
+    connexion.close()
+    with pytest.raises(RuntimeError, match="ancienne version"):
+        create_app({"TESTING": True, "DATABASE": str(chemin),
+                    "UPLOAD_FOLDER": str(tmp_path / "uploads")})

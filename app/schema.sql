@@ -4,8 +4,8 @@ CREATE TABLE utilisateurs (
     email TEXT NOT NULL UNIQUE,
     mot_de_passe_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('salarie', 'manager')),
-    solde_conges_payes INTEGER NOT NULL,
-    solde_rtt INTEGER NOT NULL,
+    solde_conges_payes REAL NOT NULL,
+    solde_rtt REAL NOT NULL,
     derniere_visite TEXT
 );
 
@@ -15,7 +15,9 @@ CREATE TABLE demandes (
     type TEXT NOT NULL,
     date_debut TEXT NOT NULL,
     date_fin TEXT NOT NULL,
-    nb_jours INTEGER NOT NULL,
+    nb_jours REAL NOT NULL,
+    debut_apres_midi INTEGER NOT NULL DEFAULT 0,
+    fin_matin INTEGER NOT NULL DEFAULT 0,
     motif TEXT,
     statut TEXT NOT NULL CHECK (statut IN ('en_attente', 'acceptee', 'refusee', 'annulee')),
     commentaire TEXT,

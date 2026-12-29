@@ -11,6 +11,10 @@ UTILISATEURS_INITIAUX = [
 ]
 
 
+# Colonnes apparues après la première version : leur absence signale une ancienne base.
+COLONNES_REQUISES = {"utilisateurs": ["email"], "demandes": ["fin_matin"]}
+
+
 def get_db():
     """Connexion SQLite de la requête en cours (ouverte à la demande)."""
     if "db" not in g:
@@ -32,12 +36,13 @@ def init_db():
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'utilisateurs'"
     ).fetchone()
     if table is not None:
-        colonnes = [c["name"] for c in db.execute("PRAGMA table_info(utilisateurs)")]
-        if "email" not in colonnes:
-            raise RuntimeError(
-                "Base de données d'une ancienne version : "
-                "supprimez le dossier instance/ puis relancez l'application."
-            )
+        for nom_table, requises in COLONNES_REQUISES.items():
+            colonnes = [c["name"] for c in db.execute(f"PRAGMA table_info({nom_table})")]
+            if not set(requises) <= set(colonnes):
+                raise RuntimeError(
+                    "Base de données d'une ancienne version : "
+                    "supprimez le dossier instance/ puis relancez l'application."
+                )
         return
     with current_app.open_resource("schema.sql") as fichier:
         db.executescript(fichier.read().decode("utf-8"))

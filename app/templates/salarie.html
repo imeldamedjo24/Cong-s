@@ -11,10 +11,11 @@
   {% for type_, s in soldes.items() %}
   {% set disponibles = s['solde'] - s['en_attente'] %}
   <div class="panneau solde type-{{ type_ }}">
-    <p class="solde-texte">{{ types[type_]['libelle'] }} {{ s['solde'] }} j</p>
-    <p class="solde-detail">{% if s['en_attente'] %}dont {{ s['en_attente'] }} j en attente de validation{% else %}aucun jour en attente{% endif %}</p>
+    <p class="solde-texte">{{ types[type_]['libelle'] }} {{ s['solde']|jours }}</p>
+    <p class="solde-detail">{% if s['en_attente'] %}dont {{ s['en_attente']|jours }} en attente de validation{% else %}aucun jour en attente{% endif %}</p>
     <div class="jours" aria-hidden="true">
-      {% for i in range(s['solde']) %}<i{% if i >= disponibles %} class="attente"{% endif %}></i>{% endfor %}
+      {% for i in range(s['solde']|int) %}<i{% if i >= disponibles %} class="attente"{% endif %}></i>{% endfor %}
+      {% if s['solde'] % 1 %}<i class="demi{% if s['en_attente'] %} attente{% endif %}"></i>{% endif %}
     </div>
   </div>
   {% endfor %}
@@ -39,6 +40,16 @@
       <input type="date" name="date_fin" value="{{ saisie.get('date_fin', '') }}">
     </label>
   </div>
+  <div class="demi-journees">
+    <label class="case">
+      <input type="checkbox" name="debut_apres_midi" value="1"{% if saisie.get('debut_apres_midi') %} checked{% endif %}>
+      Je commence l'après-midi
+    </label>
+    <label class="case">
+      <input type="checkbox" name="fin_matin" value="1"{% if saisie.get('fin_matin') %} checked{% endif %}>
+      Je termine à midi
+    </label>
+  </div>
   <label>Motif (facultatif)
     <input type="text" name="motif" value="{{ saisie.get('motif', '') }}">
   </label>
@@ -55,10 +66,10 @@
 <ul class="demandes">
   {% for d in demandes %}
   <li class="demande type-{{ d['type'] }}">
-    <div class="duree">{{ d['nb_jours'] }} j</div>
+    <div class="duree">{{ d['nb_jours']|jours }}</div>
     <div class="corps">
       <p class="titre">{{ types[d['type']]['libelle'] }}</p>
-      <p class="meta">{{ d|periode }}
+      <p class="meta">{{ d|periode }}{{ d|demi_journees }}
         {% if d['justificatif_nom'] %} — <a href="{{ url_for('routes.justificatif', id=d['id']) }}">📎 {{ d['justificatif_nom'] }}</a>{% endif %}</p>
       {% if d['commentaire'] %}<p class="commentaire">« {{ d['commentaire'] }} »</p>{% endif %}
     </div>

@@ -3,7 +3,8 @@ import os
 from datetime import date, datetime
 
 from app.justificatifs import enregistrer
-from app.regles import TYPES, RegleViolee, chevauche, verifier_dates
+from app.regles import (TYPES, RegleViolee, chevauche, est_ouvre, formater_jours,
+                        verifier_dates)
 
 
 def horodatage():
@@ -45,8 +46,12 @@ def soldes(db, utilisateur_id):
 
 
 def creer_demande(db, utilisateur_id, type_, debut, fin, motif, fichier,
-                  dossier_uploads, aujourd_hui):
-    nb_jours = verifier_dates(type_, debut, fin, aujourd_hui)
+                  dossier_uploads, aujourd_hui, debut_apres_midi: bool = False,
+                  fin_matin: bool = False):
+    nb_jours = verifier_dates(type_, debut, fin, aujourd_hui, debut_apres_midi, fin_matin)
+    # Une case cochée sur un jour non ouvré ne retire rien : on ne l'enregistre pas.
+    debut_apres_midi = debut_apres_midi and est_ouvre(debut)
+    fin_matin = fin_matin and est_ouvre(fin)
 
     existantes = db.execute(
         "SELECT date_debut, date_fin FROM demandes "
@@ -66,7 +71,7 @@ def creer_demande(db, utilisateur_id, type_, debut, fin, motif, fichier,
         )
         if nb_jours > disponible:
             raise RegleViolee(
-                f"Solde insuffisant : il vous reste {disponible} jour(s) disponible(s)."
+                f"Solde insuffisant : il vous reste {formater_jours(disponible)} disponible(s)."
             )
 
     chemin = nom_fichier = None
@@ -77,10 +82,11 @@ def creer_demande(db, utilisateur_id, type_, debut, fin, motif, fichier,
     try:
         curseur = db.execute(
             "INSERT INTO demandes (utilisateur_id, type, date_debut, date_fin, nb_jours, "
-            "motif, statut, justificatif_chemin, justificatif_nom, cree_le) "
-            "VALUES (?, ?, ?, ?, ?, ?, 'en_attente', ?, ?, ?)",
+            "motif, statut, justificatif_chemin, justificatif_nom, cree_le, "
+            "debut_apres_midi, fin_matin) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'en_attente', ?, ?, ?, ?, ?)",
             (utilisateur_id, type_, debut.isoformat(), fin.isoformat(), nb_jours, motif,
-             chemin, nom_fichier, horodatage()),
+             chemin, nom_fichier, horodatage(), debut_apres_midi, fin_matin),
         )
         db.commit()
     except Exception:
