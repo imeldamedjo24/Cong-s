@@ -8,7 +8,8 @@ from werkzeug.security import generate_password_hash
 from app.auth import verifier_nouveau_mot_de_passe
 from app.regles import RegleViolee
 
-VALIDITE = timedelta(days=7)
+VALIDITE_INVITATION = timedelta(days=7)
+VALIDITE_REINITIALISATION = timedelta(hours=1)
 MESSAGE_LIEN_INVALIDE = (
     "Ce lien n'est plus valide. Demandez-en un nouveau à votre administrateur.")
 
@@ -21,16 +22,27 @@ def _iso(moment: datetime) -> str:
     return moment.isoformat(timespec="seconds")
 
 
-def generer_lien_activation(db, compte_id: int, maintenant: datetime | None = None) -> str:
+def generer_lien_activation(db, compte_id: int, maintenant: datetime | None = None,
+                            duree: timedelta = VALIDITE_INVITATION) -> str:
     """Renvoie un nouveau jeton, qui remplace le précédent. La base n'en garde que l'empreinte."""
     jeton = secrets.token_urlsafe(32)
-    expire_le = (maintenant or datetime.now()) + VALIDITE
+    expire_le = (maintenant or datetime.now()) + duree
     with db:
         db.execute(
             "UPDATE utilisateurs SET jeton_activation = ?, jeton_expire_le = ? WHERE id = ?",
             (_empreinte(jeton), _iso(expire_le), compte_id),
         )
     return jeton
+
+
+def annuler_lien(db, jeton: str) -> None:
+    """Rend ce jeton inutilisable ; un jeton plus récent du même compte est conservé."""
+    with db:
+        db.execute(
+            "UPDATE utilisateurs SET jeton_activation = NULL, jeton_expire_le = NULL"
+            " WHERE jeton_activation = ?",
+            (_empreinte(jeton),),
+        )
 
 
 def compte_pour_jeton(db, jeton: str, maintenant: datetime | None = None):

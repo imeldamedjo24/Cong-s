@@ -114,8 +114,8 @@ def test_admin_sans_pages_de_conges(admin, url):
 def test_creation_de_compte(admin, app):
     reponse = admin.post("/admin/comptes", data=nouveau(
         nom="  Chloé  ", email=" Chloe@Conges.local ", solde_conges_payes="12,5"))
-    assert reponse.status_code == 200
-    assert "Compte créé." in reponse.get_data(as_text=True)
+    assert reponse.headers["Location"] == "/admin"
+    assert "Compte créé." in admin.get("/admin").get_data(as_text=True)
     compte = lire(app, "chloe@conges.local")
     assert (compte["nom"], compte["solde_conges_payes"], compte["actif"]) == ("Chloé", 12.5, 1)
     assert compte["mot_de_passe_hash"] is None
@@ -125,7 +125,7 @@ def test_formulaires_sans_champ_mot_de_passe(admin, app):
     assert 'type="password"' not in admin.get("/admin").get_data(as_text=True)
     page = admin.get(f"/admin/comptes/{identifiant(app, 'Alice')}").get_data(as_text=True)
     assert 'type="password"' not in page
-    assert "Générer un lien d'activation" in page
+    assert "Envoyer un lien de réinitialisation" in page
 
 
 def test_formulaire_creation_soldes_par_defaut(admin):
@@ -162,7 +162,6 @@ def test_creation_refusee_garde_la_saisie(admin):
     assert 'value="chloe@conges.local"' in texte
     assert 'value="7,5"' in texte
     assert '<option value="manager" selected>' in texte
-    assert "lien-activation" not in texte
 
 
 def test_page_de_modification(admin, app):

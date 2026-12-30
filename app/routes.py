@@ -2,11 +2,10 @@ import re
 from calendar import monthrange
 from datetime import date, timedelta
 
-from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template,
-                   request, send_from_directory, session, url_for)
+from flask import (Blueprint, abort, current_app, flash, redirect, render_template, request,
+                   send_from_directory, session, url_for)
 
-from app.activation import (MESSAGE_LIEN_INVALIDE, activer, compte_pour_jeton,
-                            generer_lien_activation)
+from app.activation import MESSAGE_LIEN_INVALIDE, activer, compte_pour_jeton
 from app.admin import (ROLES, creer_compte, get_compte, lire_solde, lister_comptes,
                        modifier_compte)
 from app.auth import (changer_mot_de_passe, connexion_requise, role_requis,
@@ -16,16 +15,23 @@ from app.demandes import (absences_entre, annuler, autres_absents, creer_demande
                           demandes_de, demandes_en_attente, decisions_depuis,
                           demandes_traitees, get_demande, horodatage, ids_nouvelles_demandes,
                           marquer_visite, salaries_actifs, soldes)
+from app.emails import EnvoiImpossible, envoyer_lien
 from app.regles import TYPES, RegleViolee, formater_jours, jours_feries
 
 bp = Blueprint("routes", __name__)
+
+# La même réponse que l'adresse existe ou non, pour ne pas révéler qui a un compte.
+MESSAGE_OUBLI = ("Si un compte actif correspond à cette adresse, "
+                 "un e-mail vient de lui être envoyé.")
+MESSAGE_ECHEC_ENVOI = ("L'e-mail n'a pas pu être envoyé à {}. Vérifiez la configuration de "
+                       "l'envoi des e-mails, puis réessayez.")
 
 
 @bp.after_app_request
 def en_tetes_de_securite(reponse):
     # Le jeton est dans l'adresse : elle ne doit ni partir vers un autre site, ni rester en cache.
     reponse.headers["Referrer-Policy"] = "same-origin"
-    if request.endpoint == "routes.activation" or g.get("lien_affiche"):
+    if request.endpoint == "routes.activation":
         reponse.headers["Cache-Control"] = "no-store"
     return reponse
 
@@ -78,6 +84,25 @@ def activation(jeton):
         "activer.html", compte=compte, jeton=jeton, erreur=erreur,
         message_invalide=MESSAGE_LIEN_INVALIDE,
     ), 400 if erreur or compte is None else 200
+
+
+@bp.route("/mot-de-passe-oublie", methods=["GET", "POST"])
+def mot_de_passe_oublie():
+    if request.method == "GET":
+        return render_template("mot_de_passe_oublie.html", message=None)
+    db = get_db()
+    compte = db.execute(
+        "SELECT * FROM utilisateurs WHERE email = ? AND actif = 1",
+        (request.form.get("email", "").strip().lower(),),
+    ).fetchone()
+    # La durée de la réponse diffère encore (envoi réel seulement si le compte existe) :
+    # limite acceptée pour cette appli de démonstration.
+    if compte is not None:
+        try:
+            envoyer_lien(db, compte, invitation=False)
+        except EnvoiImpossible as erreur:
+            current_app.logger.error("Mot de passe oublié : envoi impossible (%s)", erreur)
+    return render_template("mot_de_passe_oublie.html", message=MESSAGE_OUBLI)
 
 
 @bp.route("/compte", methods=["GET", "POST"])
@@ -364,22 +389,26 @@ def decider_demande(id):
     return redirect(url_for("routes.manager"))
 
 
-def _page_admin(statut=200, erreur=None, saisie=None, lien=None):
+def _page_admin(statut=200, erreur=None, saisie=None):
     return render_template(
         "admin.html",
         comptes=lister_comptes(get_db()),
         roles=ROLES,
         erreur=erreur,
-        lien=lien,
         saisie=saisie or {"role": "salarie", "solde_conges_payes": "25", "solde_rtt": "10"},
     ), statut
 
 
-def _lien_activation(compte_id):
-    """Adresse complète d'un nouveau lien : affichée une fois, jamais retrouvable ensuite."""
-    jeton = generer_lien_activation(get_db(), compte_id)
-    g.lien_affiche = True
-    return url_for("routes.activation", jeton=jeton, _external=True)
+def _envoyer_lien_au_compte(compte, message_succes):
+    """Envoie invitation ou réinitialisation selon le compte, et affiche le résultat."""
+    invitation = compte["mot_de_passe_hash"] is None
+    try:
+        envoyer_lien(get_db(), compte, invitation)
+    except EnvoiImpossible as erreur:
+        current_app.logger.error("Envoi impossible (%s)", erreur)
+        flash(MESSAGE_ECHEC_ENVOI.format(compte["email"]), "erreur")
+    else:
+        flash(message_succes.format(compte["email"]), "succes")
 
 
 def _saisie_compte():
@@ -402,10 +431,9 @@ def _saisie_depuis(compte):
     return saisie
 
 
-def _page_compte_admin(compte, saisie, erreur=None, statut=200, lien=None):
+def _page_compte_admin(compte, saisie, erreur=None, statut=200):
     return render_template(
         "admin_compte.html", compte=compte, roles=ROLES, saisie=saisie, erreur=erreur,
-        lien=lien,
     ), statut
 
 
@@ -426,8 +454,10 @@ def nouveau_compte():
         )
     except RegleViolee as erreur:
         return _page_admin(400, str(erreur), saisie)
-    # Pas de redirection : le lien ne doit s'afficher qu'ici.
-    return _page_admin(lien=_lien_activation(compte_id))
+    # Le compte reste créé même si l'envoi échoue : on peut renvoyer l'invitation ensuite.
+    _envoyer_lien_au_compte(get_compte(get_db(), compte_id),
+                            "Compte créé. Une invitation a été envoyée à {}.")
+    return redirect(url_for("routes.admin"))
 
 
 @bp.route("/admin/comptes/<int:id>", methods=["GET", "POST"])
@@ -463,13 +493,18 @@ def modifier_un_compte(id):
 
 @bp.route("/admin/comptes/<int:id>/lien", methods=["POST"])
 @role_requis("admin")
-def generer_lien(id):
+def envoyer_lien_compte(id):
     compte = get_compte(get_db(), id)
     if compte is None:
         abort(404)
     if not compte["actif"]:  # le bouton est masqué ; on refuse aussi un envoi direct
         return _page_compte_admin(compte, _saisie_depuis(compte), statut=400)
-    return _page_compte_admin(compte, _saisie_depuis(compte), lien=_lien_activation(id))
+    if compte["mot_de_passe_hash"] is None:
+        message = "Invitation envoyée à {}."
+    else:
+        message = "Lien de réinitialisation envoyé à {}."
+    _envoyer_lien_au_compte(compte, message)
+    return redirect(url_for("routes.modifier_un_compte", id=id))
 
 
 @bp.route("/justificatifs/<int:id>")

@@ -18,9 +18,20 @@ def create_app(config=None):
         DATABASE=os.path.join(app.instance_path, "conges.db"),
         UPLOAD_FOLDER=os.path.join(app.instance_path, "uploads"),
         MAX_CONTENT_LENGTH=TAILLE_MAX_REQUETE,
+        # Envoi des e-mails (voir README). Sans MAIL_UTILISATEUR : mode console.
+        MAIL_SERVEUR=os.environ.get("MAIL_SERVEUR", "smtp.gmail.com"),
+        MAIL_PORT=int(os.environ.get("MAIL_PORT", "587")),
+        MAIL_UTILISATEUR=os.environ.get("MAIL_UTILISATEUR", ""),
+        MAIL_MOT_DE_PASSE=os.environ.get("MAIL_MOT_DE_PASSE", ""),
+        MAIL_EXPEDITEUR=os.environ.get("MAIL_EXPEDITEUR", ""),
+        # Ex. https://pseudo.pythonanywhere.com : base des liens envoyés par e-mail.
+        URL_PUBLIQUE=os.environ.get("URL_PUBLIQUE", ""),
     )
     if config:
         app.config.update(config)
+    if not app.config["MAIL_EXPEDITEUR"]:
+        app.config["MAIL_EXPEDITEUR"] = f"Congés <{app.config['MAIL_UTILISATEUR']}>"
+    app.extensions["emails_envoyes"] = []  # rempli seulement en test
 
     # Derrière le proxy de PythonAnywhere, Flask ne voit que du http : on lit les
     # en-têtes du proxy pour que le lien d'activation soit bien en https.

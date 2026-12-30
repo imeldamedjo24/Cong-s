@@ -32,16 +32,15 @@
 
 <h2>Mot de passe</h2>
 <section class="panneau">
-  {% if lien %}
-    <p class="succes">Transmettez ce lien à la personne pour qu'elle choisisse son mot de passe.</p>
-    {% include "_lien_activation.html" %}
-  {% endif %}
   {% if compte['actif'] %}
-    <form method="post" action="{{ url_for('routes.generer_lien', id=compte['id']) }}">
-      <button type="submit">Générer un lien d'activation</button>
+    <form method="post" action="{{ url_for('routes.envoyer_lien_compte', id=compte['id']) }}">
+      <button type="submit">
+        {%- if compte['mot_de_passe_hash'] is none %}Renvoyer l'invitation
+        {%- else %}Envoyer un lien de réinitialisation
+        {%- endif %}</button>
     </form>
   {% else %}
-    <p>Ce compte est désactivé : réactivez-le pour générer un lien d'activation.</p>
+    <p>Ce compte est désactivé : réactivez-le pour envoyer un lien.</p>
   {% endif %}
 </section>
 

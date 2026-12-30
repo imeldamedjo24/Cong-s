@@ -5,10 +5,6 @@
 {% if erreur %}
   <p class="erreur">{{ erreur }}</p>
 {% endif %}
-{% if lien %}
-  <p class="succes">Compte créé. Transmettez ce lien à la personne pour qu'elle choisisse son mot de passe.</p>
-  <section class="panneau">{% include "_lien_activation.html" %}</section>
-{% endif %}
 
 <ul class="demandes">
   {% for c in comptes %}

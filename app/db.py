@@ -9,7 +9,7 @@ UTILISATEURS_INITIAUX = [
     ("Bruno", "bruno@conges.local", "bruno2026", "salarie", 25, 10),
     ("Marc", "marc@conges.local", "marc2026", "manager", 0, 0),
     ("Sophie", "sophie@conges.local", "sophie2026", "admin", 0, 0),
-    # Sans mot de passe : à activer par Sophie depuis la gestion des comptes.
+    # Sans mot de passe : Sophie leur envoie l'invitation depuis la gestion des comptes.
     ("Inès", "ines@conges.local", None, "salarie", 25, 10),
     ("Karim", "karim@conges.local", None, "salarie", 25, 10),
     ("Léa", "lea@conges.local", None, "salarie", 25, 10),

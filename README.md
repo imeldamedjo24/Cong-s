@@ -25,6 +25,7 @@ Application web écrite en Python avec Flask : un salarié demande des congés, 
 
 - Connexion par e-mail et mot de passe (mots de passe stockés hachés). L'écran affiché dépend du rôle.
 - Page **Mon compte** (clic sur son prénom) pour changer son mot de passe (8 caractères minimum).
+- **Mot de passe oublié ?** : un lien de réinitialisation est envoyé par e-mail.
 
 **Salarié**
 
@@ -44,16 +45,20 @@ Application web écrite en Python avec Flask : un salarié demande des congés, 
 
 **Administrateur**
 
-- Créer un compte (salarié, manager ou administrateur), **sans choisir son mot de passe** : l'application affiche un lien d'activation à transmettre à la personne.
+- Créer un compte (salarié, manager ou administrateur), **sans choisir son mot de passe** : la personne reçoit une invitation par e-mail.
 - Modifier le nom, l'e-mail, le rôle et les soldes d'un compte.
-- Générer un nouveau lien d'activation (mot de passe oublié), désactiver ou réactiver un compte.
+- Renvoyer l'invitation ou envoyer un lien de réinitialisation, désactiver ou réactiver un compte.
 
-**Activation par lien**
+**Liens envoyés par e-mail**
+
+L'administrateur ne voit jamais les liens : l'application les envoie directement à la personne concernée.
 
 - Le lien (`/activer/...`) ouvre la page « Choisir mon mot de passe » (8 caractères minimum).
-- Il est à **usage unique**, valable **7 jours**, et affiché une seule fois : la base n'en garde que l'empreinte SHA-256. S'il est perdu, on en génère un autre, ce qui annule le précédent.
-- Le lien n'est affiché qu'une fois : s'il est perdu ou si la page est actualisée, générez-en un nouveau.
-- Désactiver un compte ou changer son mot de passe dans « Mon compte » annule le lien en attente.
+- Il est à **usage unique** et la base n'en garde que l'empreinte SHA-256. Un nouvel envoi annule le lien précédent.
+- **Invitation** : valable **7 jours**. **Réinitialisation** : valable **1 heure** ; l'ancien mot de passe reste valable tant que le lien n'est pas utilisé.
+- Sur la page **Mot de passe oublié**, la réponse est la même que l'adresse existe ou non. Un e-mail ne part que si le compte est actif.
+- Désactiver un compte, changer son e-mail ou changer son mot de passe dans « Mon compte » annule le lien en attente.
+- Si l'envoi échoue, le compte est quand même créé : corrigez la configuration puis renvoyez l'invitation.
 - Tant qu'il n'est pas activé, un compte apparaît « À activer » et ne peut pas se connecter.
 
 ## Comptes de démonstration
@@ -67,7 +72,7 @@ Application web écrite en Python avec Flask : un salarié demande des congés, 
 
 Ce sont des mots de passe de démonstration, stockés hachés dans la base.
 
-Quatre autres comptes salariés n'ont **pas de mot de passe** : ils sont à activer par Sophie (« Modifier » → « Générer un lien d'activation »).
+Quatre autres comptes salariés n'ont **pas de mot de passe** : ils sont Sophie leur envoie l'invitation (« Modifier » → « Renvoyer l'invitation »).
 
 | Nom    | E-mail              | Mot de passe  | Rôle     |
 |--------|---------------------|---------------|----------|
@@ -76,7 +81,7 @@ Quatre autres comptes salariés n'ont **pas de mot de passe** : ils sont à acti
 | Léa    | lea@conges.local    | à activer     | salariée |
 | Thomas | thomas@conges.local | à activer     | salarié  |
 
-En local, ouvrez le lien sur le même ordinateur, de préférence dans une fenêtre privée.
+Les adresses `@conges.local` sont **fictives** : aucun e-mail ne peut y arriver. Pour essayer un envoi réel, connectez-vous avec Sophie, remplacez l'e-mail d'un compte de démonstration par une vraie adresse, enregistrez, puis renvoyez l'invitation (ou le lien de réinitialisation).
 
 ## Installation
 
@@ -114,11 +119,49 @@ Les données (base SQLite et justificatifs) sont dans le dossier `instance/`, cr
 
 **Mise à jour** : si vous aviez lancé une version précédente, supprimez le dossier `instance/` : la structure de la base a changé.
 
+## Configurer l'envoi des e-mails (Gmail)
+
+### Sans Gmail : le mode console
+
+Tant que `MAIL_UTILISATEUR` n'est pas défini, **rien n'est envoyé** : chaque e-mail s'affiche en entier dans le terminal où tourne l'application (sur PythonAnywhere : dans le **Server log**). Pour tester, copiez le lien affiché et ouvrez-le sur le même ordinateur, de préférence dans une fenêtre privée.
+
+### Avec Gmail
+
+**1. Créer une adresse Gmail dédiée** à l'application (pas votre adresse personnelle).
+
+**2. Activer la validation en deux étapes** sur ce compte : https://myaccount.google.com → **Sécurité**.
+
+**3. Créer un mot de passe d'application** : https://myaccount.google.com → **Sécurité** → **Mots de passe des applications**. Le menu peut changer de place : tapez « mots de passe des applications » dans la recherche du compte Google. Google affiche un code de 16 lettres : copiez-le (vous pouvez retirer les espaces). Ce n'est pas le mot de passe du compte.
+
+**4. En local (PowerShell)**, dans le terminal qui lance l'application :
+
+```powershell
+$env:MAIL_UTILISATEUR="adresse.de.l.appli@gmail.com"
+$env:MAIL_MOT_DE_PASSE="le-mot-de-passe-d-application"
+flask --app app run --debug
+```
+
+Ces variables ne valent que pour ce terminal : il faudra les redéfinir dans un nouveau.
+
+**5. Sur PythonAnywhere** : ajoutez les lignes dans le fichier WSGI (voir l'étape 5 de la mise en ligne), puis cliquez sur **Reload**.
+
+> **Ne mettez jamais ces identifiants dans le code ni sur GitHub.**
+
+| Variable | Rôle | Par défaut |
+|---|---|---|
+| `MAIL_UTILISATEUR` | adresse Gmail qui envoie | vide (mode console) |
+| `MAIL_MOT_DE_PASSE` | mot de passe d'application | vide |
+| `URL_PUBLIQUE` | adresse de l'appli, utilisée dans les liens (à définir en ligne) | adresse de la requête |
+| `MAIL_EXPEDITEUR` | nom affiché comme expéditeur | `Congés <MAIL_UTILISATEUR>` |
+| `MAIL_SERVEUR`, `MAIL_PORT` | serveur SMTP (avec STARTTLS) | `smtp.gmail.com`, `587` |
+
 ## Tests
 
 ```
 python -m pytest
 ```
+
+Les tests n'envoient aucun e-mail.
 
 ## Structure du projet
 
@@ -132,13 +175,15 @@ app/
   demandes.py          accès aux données : demandes, soldes, annulation, décision
   admin.py             gestion des comptes : données et validations
   activation.py        liens d'activation : création, vérification, choix du mot de passe
+  emails.py            envoi des e-mails (SMTP ou console) et liens envoyés
   auth.py              connexion, mot de passe, utilisateur courant, contrôle des rôles
-  routes.py            les pages (connexion, mon compte, salarié, manager, calendrier, admin, activation)
+  routes.py            les pages (connexion, mot de passe oublié, mon compte, salarié, manager, calendrier, admin, activation)
   templates/           pages HTML (Jinja) : connexion, compte, salarie, manager,
-                       calendrier, admin, admin_compte, activer, erreur, base
+                       calendrier, admin, admin_compte, activer,
+                       mot_de_passe_oublie, erreur, base
   static/              style.css et formulaire.js (affiche le champ justificatif)
 tests/                 tests pytest, un fichier par domaine (dont test_admin.py,
-                       test_compte.py, test_activation.py et test_calendrier.py)
+                       test_compte.py, test_activation.py, test_emails.py et test_calendrier.py)
 docs/captures/         captures d'écran de ce README
 wsgi.py                point d'entrée pour un serveur de production
 requirements.txt       flask, pytest
@@ -173,7 +218,8 @@ Toutes les règles sont vérifiées côté serveur.
 
 ## Choix de conception
 
-- Pages générées par le serveur (Jinja), avec un tout petit JavaScript seulement pour afficher le champ justificatif et copier le lien d'activation. Pas de framework front.
+- Pages générées par le serveur (Jinja), avec un tout petit JavaScript seulement pour afficher le champ justificatif. Pas de framework front.
+- Les e-mails partent avec `smtplib` (bibliothèque standard), sans dépendance supplémentaire.
 - Les jours **en attente sont réservés** dans le calcul du solde disponible.
 - Les jours fériés sont calculés en Python, sans bibliothèque supplémentaire.
 - Le manager peut accepter une demande dont la date de début est passée pendant l'attente : la règle sur les dates passées ne s'applique qu'à l'envoi.
@@ -182,8 +228,10 @@ Toutes les règles sont vérifiées côté serveur.
 
 ## Limites
 
-- Pas d'envoi d'e-mails : les nouveautés ne s'affichent que dans l'application.
-- Pas de « mot de passe oublié » en libre-service : l'administrateur génère un nouveau lien d'activation et le transmet lui-même. L'ancien mot de passe reste valable tant que le lien n'est pas utilisé.
+- Les e-mails ne servent qu'aux invitations et aux mots de passe : les nouveautés sur les demandes ne s'affichent que dans l'application.
+- **Aucune limite du nombre de demandes « Mot de passe oublié »** : quelqu'un qui connaît une adresse peut lui faire envoyer des e-mails à répétition (et chaque demande annule le lien précédent).
+- La réponse à « Mot de passe oublié » est identique, mais elle est plus lente quand un e-mail part réellement.
+- Un administrateur peut remplacer l'e-mail d'un compte par le sien puis demander un lien : il reste une personne de confiance.
 - Les types de congé sont définis dans le code.
 - Une même journée ne peut pas être partagée entre deux demandes (par exemple le matin en RTT et l'après-midi en congés payés).
 - Avant de changer le rôle d'un salarié, traitez ses demandes en attente : un manager ne peut plus annuler ses propres demandes depuis l'écran salarié.
@@ -236,17 +284,20 @@ if dossier not in sys.path:
     sys.path.insert(0, dossier)
 
 os.environ["SECRET_KEY"] = "<une longue chaîne aléatoire>"
+os.environ["URL_PUBLIQUE"] = "https://<pseudo>.pythonanywhere.com"
+os.environ["MAIL_UTILISATEUR"] = "<adresse Gmail de l'appli>"
+os.environ["MAIL_MOT_DE_PASSE"] = "<mot de passe d'application>"
 
 from app import create_app
 
 application = create_app()
 ```
 
-La clé secrète reste dans ce fichier, sur le serveur : ne la mettez jamais sur GitHub.
+La clé secrète et le mot de passe d'application restent dans ce fichier, sur le serveur : ne les mettez jamais sur GitHub. Sans les deux lignes `MAIL_...`, l'appli reste en mode console (voir [Configurer l'envoi des e-mails](#configurer-lenvoi-des-e-mails-gmail)).
 
 **6. Lancer.** Dans l'onglet **Web**, activez **Force HTTPS**, cliquez sur le bouton vert **Reload**, puis ouvrez `https://<pseudo>.pythonanywhere.com`.
 
-**7. Changer les mots de passe de démonstration.** Connectez-vous avec chacun des quatre comptes qui ont un mot de passe de démonstration et changez-le dans **Mon compte** (ou connectez-vous avec Sophie et générez un lien d'activation pour les autres depuis « Gestion des comptes »). N'oubliez pas celui de Sophie.
+**7. Changer les mots de passe de démonstration.** Connectez-vous avec chacun des quatre comptes qui ont un mot de passe de démonstration et changez-le dans **Mon compte**. N'oubliez pas celui de Sophie : avec son compte, n'importe qui pourrait faire envoyer des e-mails depuis votre adresse Gmail.
 
 **À savoir**
 

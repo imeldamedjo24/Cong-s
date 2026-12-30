@@ -1,6 +1,5 @@
 import hashlib
 import html
-import re
 from datetime import datetime, timedelta
 
 import pytest
@@ -8,11 +7,10 @@ import pytest
 from app.activation import activer, compte_pour_jeton, generer_lien_activation
 from app.db import get_db
 from app.regles import RegleViolee
-from tests.conftest import connecter
+from tests.conftest import connecter, emails, lien_recu
 
 INVALIDE = ("Ce lien n&#39;est plus valide. "
             "Demandez-en un nouveau à votre administrateur.")
-CONSIGNE = "Transmettez ce lien à la personne pour qu'elle choisisse son mot de passe."
 SECRET = "mon-secret-2026"
 
 
@@ -37,10 +35,10 @@ def se_connecter(app, email, mot_de_passe):
         "/connexion", data={"email": email, "mot_de_passe": mot_de_passe})
 
 
-def jeton_affiche(page):
-    lien = re.search(r'id="lien-activation" value="([^"]+)" readonly', page)[1]
+def jeton_recu(app, email):
+    lien = lien_recu(app, email)
     assert lien.startswith("http://localhost/activer/")
-    return html.unescape(lien).rsplit("/", 1)[1]
+    return lien.rsplit("/", 1)[1]
 
 
 @pytest.fixture
@@ -77,16 +75,15 @@ def test_creation_lien_activation_connexion(admin, app):
     reponse = admin.post("/admin/comptes", data={
         "nom": "Chloé", "email": "chloe@conges.local", "role": "salarie",
         "solde_conges_payes": "25", "solde_rtt": "10"})
-    assert reponse.status_code == 200
-    page = reponse.get_data(as_text=True)
-    assert "Compte créé. " + CONSIGNE in html.unescape(page)
-    assert "Copier le lien" in page
-    jeton = jeton_affiche(page)
+    assert reponse.headers["Location"] == "/admin"
+    assert ("Compte créé. Une invitation a été envoyée à chloe@conges.local."
+            in admin.get("/admin").get_data(as_text=True))
+    assert [m["destinataire"] for m in emails(app)] == ["chloe@conges.local"]
+    jeton = jeton_recu(app, "chloe@conges.local")
 
     compte = lire(app, "chloe@conges.local")
     assert compte["mot_de_passe_hash"] is None
     assert compte["jeton_activation"] == hashlib.sha256(jeton.encode()).hexdigest()
-    assert jeton not in admin.get("/admin").get_data(as_text=True)  # montré une seule fois
 
     employe = app.test_client()
     formulaire = employe.get(f"/activer/{jeton}")
@@ -185,11 +182,11 @@ def test_saisie_refusee(client, app, nouveau, confirmation, message):
 
 def test_reinitialisation_par_lien(admin, app):
     alice = lire(app, "alice@conges.local")
-    reponse = admin.post(f"/admin/comptes/{alice['id']}/lien")
-    assert reponse.status_code == 200
+    reponse = admin.post(f"/admin/comptes/{alice['id']}/lien", follow_redirects=True)
     page = reponse.get_data(as_text=True)
-    assert "<h1>Modifier le compte de Alice</h1>" in page and CONSIGNE in html.unescape(page)
-    jeton = jeton_affiche(page)
+    assert "<h1>Modifier le compte de Alice</h1>" in page
+    assert "Lien de réinitialisation envoyé à alice@conges.local." in page
+    jeton = jeton_recu(app, "alice@conges.local")
     # L'ancien mot de passe reste valable tant que le lien n'est pas utilisé.
     assert se_connecter(app, "alice@conges.local", "alice2026").status_code == 302
     assert choisir(app.test_client(), jeton).status_code == 302
@@ -225,27 +222,21 @@ def test_referrer_policy_partout(client):
         assert client.get(url).headers["Referrer-Policy"] == "same-origin", url
 
 
-def test_pas_de_cache_quand_un_lien_est_en_jeu(admin, client, app):
+def test_pas_de_cache_sur_la_page_du_lien(client, app):
     jeton = generer(app, "ines@conges.local")
     reponses = [
         client.get(f"/activer/{jeton}"),
         choisir(client, jeton, "court", "court"),
         client.get("/activer/n-importe-quoi"),
-        admin.post("/admin/comptes", data={
-            "nom": "Chloé", "email": "chloe@conges.local", "role": "salarie",
-            "solde_conges_payes": "25", "solde_rtt": "10"}),
-        admin.post(f"/admin/comptes/{lire(app, 'lea@conges.local')['id']}/lien"),
     ]
     for reponse in reponses:
         assert reponse.headers["Cache-Control"] == "no-store"
-    assert "no-store" not in admin.get("/admin").headers.get("Cache-Control", "")
 
 
 def test_lien_en_https_derriere_un_proxy(admin, app):
     ines = lire(app, "ines@conges.local")
-    page = admin.post(f"/admin/comptes/{ines['id']}/lien",
-                      headers={"X-Forwarded-Proto": "https"}).get_data(as_text=True)
-    assert 'value="https://localhost/activer/' in page
+    admin.post(f"/admin/comptes/{ines['id']}/lien", headers={"X-Forwarded-Proto": "https"})
+    assert lien_recu(app, "ines@conges.local").startswith("https://localhost/activer/")
 
 
 def test_changer_son_mot_de_passe_annule_le_lien(client, app):
@@ -281,7 +272,8 @@ def test_compte_desactive_sans_bouton_de_lien(admin, app):
     modifier_ines(admin, app)
     url = f"/admin/comptes/{lire(app, 'ines@conges.local')['id']}"
     page = admin.get(url).get_data(as_text=True)
-    assert "Générer un lien d'activation</button>" not in page
-    assert "réactivez-le pour générer un lien" in page
+    assert "Renvoyer l'invitation" not in html.unescape(page)
+    assert "Envoyer un lien de réinitialisation" not in page
+    assert "réactivez-le pour envoyer un lien" in page
     assert admin.post(url + "/lien").status_code == 400
     assert lire(app, "ines@conges.local")["jeton_activation"] is None
