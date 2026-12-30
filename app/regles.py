@@ -1,41 +1,18 @@
-"""Règles métier pures : types de congé, jours ouvrés, validation des dates.
+"""Règles métier pures : jours ouvrés, jours fériés, validation des dates.
 
-Ce module n'importe ni Flask ni la base de données.
+Ce module n'importe ni Flask ni la base de données : les types de congé de l'entreprise
+sont donnés en paramètre (dictionnaire de app.types_conge.charger).
 """
 
 from datetime import date, timedelta
 from functools import lru_cache
 
-TYPES = {
-    "conges_payes": {
-        "libelle": "Congés payés",
-        "justificatif": False,
-        "solde": "solde_conges_payes",
-        "passe_autorise": False,
-    },
-    "rtt": {
-        "libelle": "RTT",
-        "justificatif": False,
-        "solde": "solde_rtt",
-        "passe_autorise": False,
-    },
-    "maladie": {
-        "libelle": "Maladie",
-        "justificatif": True,
-        "solde": None,
-        "passe_autorise": True,
-    },
-    "evenement_familial": {
-        "libelle": "Événement familial",
-        "justificatif": True,
-        "solde": None,
-        "passe_autorise": True,
-    },
-}
-
-
 # Zones de jours fériés proposées à l'administrateur.
 ZONES = {"metropole": "France métropolitaine", "alsace_moselle": "Alsace-Moselle"}
+
+
+# Même message pour un type inconnu : un formulaire forgé n'apprend pas quels codes existent.
+MESSAGE_TYPE_INDISPONIBLE = "Ce type de congé n'est plus disponible."
 
 
 class RegleViolee(Exception):
@@ -93,10 +70,12 @@ def formater_jours(nombre: float) -> str:
 
 def verifier_dates(type_: str, debut: date, fin: date, aujourd_hui: date,
                    debut_apres_midi: bool = False, fin_matin: bool = False,
-                   non_travailles: frozenset[date] = frozenset()) -> float:
-    """Valide la période et renvoie sa durée en jours (par pas de 0,5)."""
-    if type_ not in TYPES:
-        raise RegleViolee("Type de congé inconnu.")
+                   non_travailles: frozenset[date] = frozenset(), *, types: dict) -> float:
+    """Valide la période et renvoie sa durée en jours (par pas de 0,5).
+
+    `types` : les types de l'entreprise ; seul un type actif peut être demandé."""
+    if type_ not in types or not types[type_]["actif"]:
+        raise RegleViolee(MESSAGE_TYPE_INDISPONIBLE)
     if fin < debut:
         raise RegleViolee("La date de fin doit être postérieure ou égale à la date de début.")
     nombre = float(jours_ouvres(debut, fin, non_travailles))
@@ -104,8 +83,8 @@ def verifier_dates(type_: str, debut: date, fin: date, aujourd_hui: date,
         raise RegleViolee("La période choisie ne contient aucun jour ouvré.")
     if debut == fin and debut_apres_midi and fin_matin:
         raise RegleViolee("Pour une seule journée, cochez au plus une demi-journée.")
-    if debut < aujourd_hui and not TYPES[type_]["passe_autorise"]:
-        raise RegleViolee("Les congés payés et RTT ne peuvent pas commencer dans le passé.")
+    if debut < aujourd_hui and not types[type_]["passe_autorise"]:
+        raise RegleViolee(f"« {types[type_]['libelle']} » ne peut pas commencer dans le passé.")
     if debut_apres_midi and est_ouvre(debut, non_travailles):
         nombre -= 0.5
     if fin_matin and est_ouvre(fin, non_travailles):

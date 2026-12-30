@@ -2,26 +2,29 @@ from datetime import date
 
 import pytest
 
-from app.regles import (RegleViolee, TYPES, chevauche, formater_jours, jours_feries,
-                        jours_ouvres, paques, verifier_dates)
+from app import regles
+from app.regles import (RegleViolee, chevauche, formater_jours, jours_feries, jours_ouvres,
+                        paques)
 
 AUJOURD_HUI = date(2027, 1, 12)  # un mardi
 HIER = date(2027, 1, 11)  # un lundi
 
 
-def test_types_definis():
-    assert set(TYPES) == {"conges_payes", "rtt", "maladie", "evenement_familial"}
-    assert TYPES["conges_payes"]["libelle"] == "Congés payés"
-    assert TYPES["evenement_familial"]["libelle"] == "Événement familial"
-    assert TYPES["conges_payes"]["solde"] == "solde_conges_payes"
-    assert TYPES["rtt"]["solde"] == "solde_rtt"
-    assert TYPES["maladie"]["solde"] is None
-    for cle in ("maladie", "evenement_familial"):
-        assert TYPES[cle]["justificatif"] is True
-        assert TYPES[cle]["passe_autorise"] is True
-    for cle in ("conges_payes", "rtt"):
-        assert TYPES[cle]["justificatif"] is False
-        assert TYPES[cle]["passe_autorise"] is False
+def _type(libelle, passe_autorise, actif=True):
+    return {"libelle": libelle, "passe_autorise": passe_autorise, "actif": actif}
+
+
+# Les règles reçoivent les types de l'entreprise : ici, une partie des types de départ.
+TYPES = {
+    "conges_payes": _type("Congés payés", False),
+    "rtt": _type("RTT", False),
+    "maladie": _type("Maladie", True),
+    "ancien": _type("Ancien", True, actif=False),
+}
+
+
+def verifier_dates(*args, **kwargs):
+    return regles.verifier_dates(*args, types=TYPES, **kwargs)
 
 
 def test_jours_ouvres_vendredi_a_lundi():
@@ -47,7 +50,7 @@ def test_aucun_jour_ouvre():
 
 
 def test_conges_payes_dans_le_passe():
-    with pytest.raises(RegleViolee, match="passé"):
+    with pytest.raises(RegleViolee, match="« Congés payés » ne peut pas commencer dans le passé."):
         verifier_dates("conges_payes", HIER, HIER, AUJOURD_HUI)
 
 
@@ -59,9 +62,10 @@ def test_conges_payes_aujourd_hui_ok():
     assert verifier_dates("conges_payes", AUJOURD_HUI, date(2027, 1, 13), AUJOURD_HUI) == 2
 
 
-def test_type_inconnu():
-    with pytest.raises(RegleViolee, match="Type de congé inconnu"):
-        verifier_dates("vacances", AUJOURD_HUI, AUJOURD_HUI, AUJOURD_HUI)
+@pytest.mark.parametrize("type_", ["vacances", "ancien"])
+def test_type_inconnu_ou_desactive(type_):
+    with pytest.raises(RegleViolee, match="Ce type de congé n'est plus disponible."):
+        verifier_dates(type_, AUJOURD_HUI, AUJOURD_HUI, AUJOURD_HUI)
 
 
 def test_chevauche_un_jour_commun():

@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block titre %}Types de congé{% endblock %}
+{% macro champs(saisie) %}
+    <div class="ligne-champs">
+      <label>Libellé <input type="text" name="libelle" value="{{ saisie['libelle'] }}" maxlength="50" required></label>
+      <label>Couleur
+        <select name="couleur">
+          {% for nom, (libelle, _) in palette.items() %}
+          <option value="{{ nom }}"{% if saisie['couleur'] == nom %} selected{% endif %}>{{ libelle }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Décompte
+        <select name="decompte">
+          {% for code, (libelle, _) in decomptes.items() %}
+          <option value="{{ code }}"{% if saisie['decompte'] == code %} selected{% endif %}>{{ libelle }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="demi-journees">
+      <label class="case"><input type="checkbox" name="justificatif" value="1"{% if saisie['justificatif'] %} checked{% endif %}> Justificatif obligatoire</label>
+      <label class="case"><input type="checkbox" name="passe_autorise" value="1"{% if saisie['passe_autorise'] %} checked{% endif %}> Dates passées autorisées</label>
+    </div>
+{% endmacro %}
+{% block contenu %}
+<div class="titre-page">
+  <h1>Types de congé</h1>
+  <a href="{{ url_for('routes.admin') }}">Retour aux comptes</a>
+</div>
+{% if erreur %}
+  <p class="erreur">{{ erreur }}</p>
+{% endif %}
+<p class="note">Un type désactivé n'est plus proposé aux salariés ; ses demandes restent affichées. Un type déjà demandé ne peut pas être supprimé.</p>
+
+<ul class="types-conge">
+  {% for code, t in types.items() %}
+  <li class="panneau type-conge{% if not t['actif'] %} inactif{% endif %}" style="--couleur: {{ t['teinte'] }}">
+    <div class="entete-type">
+      <h2><span class="pastille" aria-hidden="true"></span>{{ t['libelle'] }}</h2>
+      <p class="resume">{{ palette[t['couleur']][0] if t['couleur'] in palette else '' }} · Décompte : {{ decomptes[t['decompte']][0] }} · Justificatif : {{ 'oui' if t['justificatif'] else 'non' }} · Dates passées : {{ 'oui' if t['passe_autorise'] else 'non' }}</p>
+      <span class="statut {{ 'statut-actif' if t['actif'] else 'statut-desactive' }}">{{ 'Actif' if t['actif'] else 'Désactivé' }}</span>
+    </div>
+    <details>
+      <summary>Modifier « {{ t['libelle'] }} »</summary>
+      <form method="post" action="{{ url_for('routes.modifier_un_type', code=code) }}" class="formulaire-demande">
+        {{ champs(t) }}
+        <button type="submit">Enregistrer</button>
+      </form>
+    </details>
+    <div class="actions-type">
+      {% if t['actif'] %}
+      <form method="post" action="{{ url_for('routes.changer_un_type', code=code, action='desactiver') }}"><button type="submit" class="discret">Désactiver</button></form>
+      {% else %}
+      <form method="post" action="{{ url_for('routes.changer_un_type', code=code, action='activer') }}"><button type="submit">Réactiver</button></form>
+      {% endif %}
+      {% if code not in utilises %}
+      <form method="post" action="{{ url_for('routes.changer_un_type', code=code, action='supprimer') }}"><button type="submit" class="discret">Supprimer</button></form>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+
+<h2>Ajouter un type</h2>
+<section class="panneau">
+  <form method="post" action="{{ url_for('routes.nouveau_type') }}" class="formulaire-demande">
+    {{ champs(saisie) }}
+    <button type="submit">Ajouter le type</button>
+  </form>
+</section>
+{% endblock %}

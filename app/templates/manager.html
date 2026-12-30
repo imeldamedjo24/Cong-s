@@ -14,7 +14,7 @@
 {% if en_attente %}
 <ul class="demandes">
   {% for d in en_attente %}
-  <li class="demande type-{{ d['type'] }}">
+  <li class="demande" style="--couleur: {{ types[d['type']]['teinte'] }}">
     <div class="duree">{{ d['nb_jours']|jours }}</div>
     <div class="corps">
       <p class="titre">{{ d['nom'] }}{% if d['id'] in nouvelles %} <span class="badge">Nouveau</span>{% endif %}</p>
@@ -43,7 +43,7 @@
 {% if traitees %}
 <ul class="demandes">
   {% for d in traitees %}
-  <li class="demande type-{{ d['type'] }}">
+  <li class="demande" style="--couleur: {{ types[d['type']]['teinte'] }}">
     <div class="duree">{{ d['nb_jours']|jours }}</div>
     <div class="corps">
       <p class="titre">{{ d['nom'] }}</p>

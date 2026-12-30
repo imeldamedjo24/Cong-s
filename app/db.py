@@ -49,6 +49,8 @@ COLONNES_REQUISES = {
     ],
     "parametres": ["id", "nom", "solde_conges_payes", "solde_rtt", "zone"],
     "fermetures": ["id", "date", "libelle"],
+    "types_conge": ["code", "libelle", "couleur", "justificatif", "decompte",
+                    "passe_autorise", "actif", "ordre"],
 }
 
 

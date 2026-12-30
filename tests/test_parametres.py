@@ -66,12 +66,13 @@ def test_alsace_moselle_ajoute_vendredi_saint_et_26_decembre():
 
 def test_jours_non_travailles_non_decomptes():
     fermes = frozenset([date(2027, 1, 12)])
+    types = {"rtt": {"libelle": "RTT", "passe_autorise": False, "actif": True}}
     assert jours_ouvres(date(2027, 1, 11), date(2027, 1, 15), fermes) == 4
     assert verifier_dates("rtt", date(2027, 1, 11), date(2027, 1, 12), date(2026, 12, 30),
-                          fin_matin=True, non_travailles=fermes) == 1  # pas de demi ôtée
+                          fin_matin=True, non_travailles=fermes, types=types) == 1  # pas de demi ôtée
     with pytest.raises(RegleViolee, match="aucun jour ouvré"):
         verifier_dates("rtt", date(2027, 1, 12), date(2027, 1, 12), date(2026, 12, 30),
-                       non_travailles=fermes)
+                       non_travailles=fermes, types=types)
 
 
 def test_jours_non_travailles_de_la_zone_et_des_fermetures(app):

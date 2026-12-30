@@ -19,7 +19,6 @@ from werkzeug.security import generate_password_hash
 from app.db import UTILISATEURS_INITIAUX, dossier_entreprise, dossier_uploads, get_db
 from app.demandes import creer_demande, decider
 from app.plateforme import creer_entreprise, get_plateforme, inscrire_email
-from app.regles import TYPES
 from tests.conftest import connecter, dans_entreprise, emails, lien_recu
 
 AUJOURD_HUI = date(2026, 12, 30)
@@ -55,6 +54,7 @@ DEMANDES = {
     },
 }
 SOLDES_B = (17.5, 7.5)  # la démo (A) a 25 et 10
+AVEC_JUSTIFICATIF = {"maladie", "evenement_familial"}
 
 # Visite du manager de A postérieure à toutes les demandes : aucune n'est « nouvelle ».
 # C'est bien à la démo (n° 1, la base lue par défaut en cas d'erreur) de ne rien avoir de
@@ -62,10 +62,10 @@ SOLDES_B = (17.5, 7.5)  # la démo (A) a 25 et 10
 VISITE_MANAGER = {"SecretA": "2999-01-01", "SecretB": "2000-01-01"}
 
 
-def _cases(jours, type_, libelle, attente=True):
-    classes = f"absence type-{type_}" + (" attente" if attente else "")
+def _cases(jours, teinte, libelle, attente=True, classes="absence"):
+    classes += " attente" if attente else ""
     titre = f"{libelle}, {'en attente' if attente else 'acceptée'}"
-    return {jour: (classes, titre) for jour in jours}
+    return {jour: (classes, teinte, titre) for jour in jours}
 
 
 # Ce que chaque entreprise doit lire sur ses pages : soldes, calendrier, demandes.
@@ -77,9 +77,9 @@ ATTENDU = {
         "fiche": ['value="23"', 'value="10"'],
         "manager": ["Maladie, 01/03–03/03", "Maladie, 02/03–04/03"],
         "calendrier": {
-            "Alice SecretA": {**_cases((1, 2, 3, 22, 23), "maladie", "Maladie"),
-                              **_cases((15, 16), "conges_payes", "Congés payés", False)},
-            "Bruno SecretA": _cases((2, 3, 4), "maladie", "Maladie"),
+            "Alice SecretA": {**_cases((1, 2, 3, 22, 23), "#e8577a", "Maladie"),
+                              **_cases((15, 16), "#f2a900", "Congés payés", False)},
+            "Bruno SecretA": _cases((2, 3, 4), "#e8577a", "Maladie"),
         },
     },
     "SecretB": {
@@ -91,12 +91,12 @@ ATTENDU = {
                     "Événement familial, 09/03–11/03"],
         "calendrier": {
             "Bea SecretB": {
-                **_cases((8, 9), "evenement_familial", "Événement familial"),
-                10: ("absence type-evenement_familial attente demi-matin",
+                **_cases((8, 9), "#a874d6", "Événement familial"),
+                10: ("absence attente demi-matin", "#a874d6",
                      "Événement familial, en attente, matin"),
-                **_cases((18,), "rtt", "RTT", False),
-                **_cases((25, 26), "maladie", "Maladie")},
-            "Bob SecretB": _cases((9, 10, 11), "evenement_familial", "Événement familial"),
+                **_cases((18,), "#1fa79a", "RTT", False),
+                **_cases((25, 26), "#e8577a", "Maladie")},
+            "Bob SecretB": _cases((9, 10, 11), "#a874d6", "Événement familial"),
         },
     },
 }
@@ -142,7 +142,7 @@ def _remplir(app, ent):
         for cle, (utilisateur, type_, debut, fin, fin_matin) in DEMANDES[m].items():
             numero = ent.seul if cle == "seul" else cle
             fichier = None
-            if TYPES[type_]["justificatif"]:
+            if type_ in AVEC_JUSTIFICATIF:
                 fichier = (f"preuve{numero}-{m}.pdf", ent.octets(numero))
             cree = creer_demande(db, utilisateur, type_, debut, fin, f"Motif{m}{numero}",
                                  fichier, dossier_uploads(), AUJOURD_HUI,
@@ -160,9 +160,21 @@ def _remplir(app, ent):
         db.commit()
 
 
+def code_propre(ent):
+    """Le code d'un type de congé qui n'existe que dans cette entreprise."""
+    return f"type_{ent.marque.lower()}"
+
+
 def _regler(app, ent):
-    """Un logo et deux fermetures (n° 1 et n° « seul »), hors des mois des demandes."""
+    """Un logo, deux fermetures (n° 1 et n° « seul ») hors des mois des demandes et un type
+    de congé propre ; chez B, l'événement familial est lavande."""
     with dans_entreprise(app, ent.id) as db:
+        db.execute("INSERT INTO types_conge (code, libelle, couleur, justificatif, decompte,"
+                   " passe_autorise, ordre) VALUES (?, ?, 'ardoise', 0, 'aucun', 0, 9)",
+                   (code_propre(ent), f"Type {ent.marque}"))
+        if ent.marque == "SecretB":
+            db.execute("UPDATE types_conge SET couleur = 'lavande'"
+                       " WHERE code = 'evenement_familial'")
         for numero, jour in ((1, 9), (ent.seul, 10)):
             db.execute("INSERT INTO fermetures (id, date, libelle) VALUES (?, ?, ?)",
                        (numero, f"2027-08-{jour:02d}", f"Pont {ent.marque}"))
@@ -224,6 +236,8 @@ def photo(app, ent):
             table: [tuple(ligne) for ligne in db.execute(f"SELECT * FROM {table} ORDER BY id")]
             for table in ("utilisateurs", "demandes", "parametres", "fermetures")
         }
+        lignes["types_conge"] = [tuple(ligne) for ligne in db.execute(
+            "SELECT * FROM types_conge ORDER BY code")]
         fichiers = {}
         for nom in sorted(os.listdir(dossier_uploads())):
             with open(os.path.join(dossier_uploads(), nom), "rb") as fichier:
@@ -276,7 +290,23 @@ def toutes_les_requetes(ent, autre, role):
          {"nom": f"Nouveau nom {ent.marque}", "solde_conges_payes": "12",
           "solde_rtt": "3", "zone": "alsace_moselle"}, statut(403, 403, 302)),
         ("post", "/admin/parametres/logo/supprimer", None, statut(403, 403, 302)),
+        ("get", "/admin/types", None, statut(403, 403, 200)),
     ]
+    # Types de congé : un code des deux entreprises, puis un code que seule l'autre a.
+    for code in ("conges_payes", code_propre(autre)):
+        ici = code == "conges_payes"
+        requetes += [
+            ("post", f"/admin/types/{code}",
+             {"libelle": f"Congés {ent.marque}", "couleur": "ciel",
+              "decompte": "conges_payes"}, statut(403, 403, 302 if ici else 404)),
+            ("post", f"/admin/types/{code}/desactiver", None,
+             statut(403, 403, 302 if ici else 404)),
+            ("post", f"/admin/types/{code}/activer", None,
+             statut(403, 403, 302 if ici else 404)),
+            # Utilisé chez soi : suppression refusée.
+            ("post", f"/admin/types/{code}/supprimer", None,
+             statut(403, 403, 400 if ici else 404)),
+        ]
     for numero in (1, autre.seul):
         ici = numero == 1  # sinon le numéro n'existe pas chez soi
         requetes += [
@@ -307,6 +337,10 @@ def toutes_les_requetes(ent, autre, role):
         ("post", "/admin/comptes",
          formulaire_compte(ent, email=f"neuf@{ent.marque.lower()}.example"),
          statut(403, 403, 302)),
+        ("post", "/admin/types", {"libelle": f"Nouveau type {ent.marque}",
+                                  "couleur": "ciel", "decompte": "aucun"},
+         statut(403, 403, 302)),
+        ("post", f"/admin/types/{code_propre(ent)}/supprimer", None, statut(403, 403, 302)),
         ("post", "/compte", {"mot_de_passe_actuel": mot_de_passe,
                              "nouveau_mot_de_passe": f"neuf-{ent.marque}",
                              "confirmation": f"neuf-{ent.marque}"}, 302),
@@ -341,6 +375,7 @@ def test_aucune_route_ne_montre_ni_ne_touche_l_autre_entreprise(app, camps, role
     ("manager", CALENDRIER, ["{m}"]),
     ("admin", "/admin", ["Seul {m}"]),
     ("admin", "/admin/comptes/1", ["{m}"]),
+    ("admin", "/admin/types", ["Type {m}"]),
 ])
 def test_chaque_page_montre_bien_les_donnees_de_son_entreprise(app, camps, role, url,
                                                                attendus):
@@ -359,7 +394,8 @@ def cases_d_absence(page):
     for nom, corps in re.findall(r'<th scope="row">(.*?)</th>(.*?)</tr>', page, re.S):
         absences = {}
         for jour, attributs in enumerate(re.findall(r"<td([^>]*)>", corps), start=1):
-            trouve = re.fullmatch(r' class="(absence[^"]*)" title="([^"]*)"', attributs)
+            trouve = re.fullmatch(
+                r' class="(absence[^"]*)" style="--couleur: ([^"]*)" title="([^"]*)"', attributs)
             if trouve:
                 absences[jour] = trouve.groups()
         if absences:
@@ -435,7 +471,7 @@ def test_fichiers_ranges_dans_le_dossier_de_leur_entreprise(app, tmp_path, camps
     def justificatifs(entreprise):
         return [entreprise.octets(entreprise.seul if cle == "seul" else cle)
                 for cle, demande in DEMANDES[entreprise.marque].items()
-                if TYPES[demande[1]]["justificatif"]]
+                if demande[1] in AVEC_JUSTIFICATIF]
 
     avant_autre = contenus(autre)
     assert avant_autre == sorted(justificatifs(autre))

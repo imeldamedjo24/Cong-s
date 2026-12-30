@@ -12,12 +12,6 @@
   --verre-fort: rgba(255, 255, 255, 0.9);
   --trait: rgba(13, 35, 64, 0.18);
 
-  /* Une couleur par type de congé */
-  --conges_payes: #f2a900;
-  --rtt: #1fa79a;
-  --maladie: #e8577a;
-  --evenement_familial: #6b6cf0;
-
   --vert: #138a63;
   --rouge: #d23c5a;
 
@@ -293,10 +287,6 @@ label { display: grid; gap: 0.2rem; font-weight: 600; font-size: 0.85rem; color:
   padding: 0.9rem 1.1rem 0.9rem 0;
 }
 .demande, .solde { --couleur: var(--turquoise); }
-.type-conges_payes { --couleur: var(--conges_payes); }
-.type-rtt { --couleur: var(--rtt); }
-.type-maladie { --couleur: var(--maladie); }
-.type-evenement_familial { --couleur: var(--evenement_familial); }
 
 .duree { text-align: center; font-size: 1.5rem; font-weight: 700; line-height: 1; color: var(--marine); }
 .corps { min-width: 0; }
@@ -366,6 +356,22 @@ label { display: grid; gap: 0.2rem; font-weight: 600; font-size: 0.85rem; color:
 .fermetures button { padding: 0.35rem 0.9rem; font-size: 0.88rem; }
 .panneau > form + form { margin-top: 1.5rem; }
 
+/* ---------- Types de congé ---------- */
+
+.liens-page { display: flex; flex-wrap: wrap; gap: 0 1.2rem; }
+.types-conge { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: 0.75rem; }
+.type-conge { border-left: 7px solid var(--couleur); display: grid; gap: 0.6rem; }
+.type-conge.inactif { opacity: 0.72; }
+.entete-type { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1rem; }
+.entete-type h2 { margin: 0; font-size: 1.1rem; display: flex; align-items: center; gap: 0.5rem; overflow-wrap: anywhere; }
+.entete-type .resume { margin: 0; flex: 1; color: var(--encre-douce); font-size: 0.88rem; }
+.pastille { width: 1rem; height: 1rem; border-radius: 50%; background: var(--couleur); flex: none; }
+.type-conge summary { cursor: pointer; font-weight: 600; color: var(--marine); }
+.type-conge details form { margin-top: 1rem; }
+.actions-type { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.actions-type form { margin: 0; }
+.actions-type button { padding: 0.35rem 0.9rem; font-size: 0.88rem; }
+
 /* ---------- Calendrier de l'équipe ---------- */
 
 .titre-page { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0 1rem; }
@@ -403,11 +409,7 @@ label { display: grid; gap: 0.2rem; font-weight: 600; font-size: 0.85rem; color:
 }
 
 /* Acceptée : plein ; en attente : hachuré ; demi-journée : une demi-case. */
-.absence { --couleur: var(--encre-douce); background-image: linear-gradient(var(--couleur), var(--couleur)); }
-.absence.type-conges_payes { --couleur: var(--conges_payes); }
-.absence.type-rtt { --couleur: var(--rtt); }
-.absence.type-maladie { --couleur: var(--maladie); }
-.absence.type-evenement_familial { --couleur: var(--evenement_familial); }
+.absence { background-image: linear-gradient(var(--couleur, var(--encre-douce)), var(--couleur, var(--encre-douce))); }
 .absence.attente { background-image: repeating-linear-gradient(-45deg, var(--couleur) 0 3px, #fff 3px 6px); }
 .calendrier .demi-matin, .calendrier .demi-apres-midi { background-repeat: no-repeat; background-size: 50% 100%; }
 .calendrier .demi-matin { background-position: left; }

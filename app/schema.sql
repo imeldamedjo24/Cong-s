@@ -44,3 +44,23 @@ CREATE TABLE fermetures (
     date TEXT NOT NULL UNIQUE,
     libelle TEXT NOT NULL
 );
+
+-- Types de congé de l'entreprise. Le code est fixé à la création ; `couleur` est un nom de
+-- la palette (app/types_conge.py) ; `decompte` dit quel solde le type consomme.
+CREATE TABLE types_conge (
+    code TEXT PRIMARY KEY,
+    libelle TEXT NOT NULL,
+    couleur TEXT NOT NULL,
+    justificatif INTEGER NOT NULL,
+    decompte TEXT NOT NULL CHECK (decompte IN ('conges_payes', 'rtt', 'aucun')),
+    passe_autorise INTEGER NOT NULL,
+    actif INTEGER NOT NULL DEFAULT 1,
+    ordre INTEGER NOT NULL
+);
+
+INSERT INTO types_conge (code, libelle, couleur, justificatif, decompte, passe_autorise, ordre)
+VALUES
+    ('conges_payes', 'Congés payés', 'soleil', 0, 'conges_payes', 0, 1),
+    ('rtt', 'RTT', 'lagon', 0, 'rtt', 0, 2),
+    ('maladie', 'Maladie', 'corail', 1, 'aucun', 1, 3),
+    ('evenement_familial', 'Événement familial', 'indigo', 1, 'aucun', 1, 4);

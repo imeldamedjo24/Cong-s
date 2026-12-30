@@ -170,8 +170,10 @@ def test_echec_insertion_supprime_le_fichier(app, db, monkeypatch):
 def test_soldes_et_listes(app, db):
     creer(app, db)
     soldes = demandes.soldes(db, id_de(db, "Alice"))
-    assert soldes["conges_payes"] == {"solde": 25, "en_attente": 5}
-    assert soldes["rtt"] == {"solde": 10, "en_attente": 0}
+    assert soldes["conges_payes"] == {"libelle": "Congés payés", "solde": 25,
+                                      "en_attente": 5, "teinte": "#f2a900"}
+    assert soldes["rtt"] == {"libelle": "RTT", "solde": 10, "en_attente": 0,
+                             "teinte": "#1fa79a"}
     assert len(demandes.demandes_de(db, id_de(db, "Alice"))) == 1
     assert demandes.demandes_en_attente(db)[0]["nom"] == "Alice"
     assert demandes.demandes_traitees(db) == []

@@ -5,8 +5,9 @@ from datetime import date, datetime
 
 from app.justificatifs import enregistrer
 from app.parametres import get_parametres, lister_fermetures
-from app.regles import (TYPES, RegleViolee, chevauche, est_ouvre, formater_jours,
-                        jours_feries, verifier_dates)
+from app.regles import (RegleViolee, chevauche, est_ouvre, formater_jours, jours_feries,
+                        verifier_dates)
+from app.types_conge import DECOMPTES, charger
 
 
 def horodatage():
@@ -18,17 +19,20 @@ def get_demande(db, demande_id):
     return db.execute("SELECT * FROM demandes WHERE id = ?", (demande_id,)).fetchone()
 
 
-def _jours_en_attente(db, utilisateur_id, type_):
+def _jours_en_attente(db, utilisateur_id, colonne, types):
+    """Jours en attente de tous les types qui décomptent ce solde."""
+    codes = [code for code, infos in types.items() if infos["solde"] == colonne]
+    marques = ", ".join("?" * len(codes))
     ligne = db.execute(
         "SELECT COALESCE(SUM(nb_jours), 0) FROM demandes "
-        "WHERE utilisateur_id = ? AND type = ? AND statut = 'en_attente'",
-        (utilisateur_id, type_),
+        f"WHERE utilisateur_id = ? AND statut = 'en_attente' AND type IN ({marques})",
+        (utilisateur_id, *codes),
     ).fetchone()
     return ligne[0]
 
 
-def _solde(db, utilisateur_id, type_):
-    colonne = TYPES[type_]["solde"]  # nom de colonne issu de TYPES, jamais de l'utilisateur
+def _solde(db, utilisateur_id, colonne):
+    # `colonne` vient de DECOMPTES, jamais de l'utilisateur.
     ligne = db.execute(
         f"SELECT {colonne} FROM utilisateurs WHERE id = ?", (utilisateur_id,)
     ).fetchone()
@@ -36,15 +40,21 @@ def _solde(db, utilisateur_id, type_):
 
 
 def soldes(db, utilisateur_id):
-    """Solde enregistré et jours en attente pour chaque type qui a un solde."""
-    return {
-        type_: {
-            "solde": _solde(db, utilisateur_id, type_),
-            "en_attente": _jours_en_attente(db, utilisateur_id, type_),
+    """Pour les congés payés puis les RTT : libellé, solde, jours en attente et couleur
+    (celle du premier type qui décompte ce solde)."""
+    types = charger(db)
+    resultat = {}
+    for decompte, (libelle, colonne) in DECOMPTES.items():
+        if colonne is None:
+            continue
+        teintes = [infos["teinte"] for infos in types.values() if infos["solde"] == colonne]
+        resultat[decompte] = {
+            "libelle": libelle,
+            "solde": _solde(db, utilisateur_id, colonne),
+            "en_attente": _jours_en_attente(db, utilisateur_id, colonne, types),
+            "teinte": teintes[0] if teintes else None,
         }
-        for type_, infos in TYPES.items()
-        if infos["solde"]
-    }
+    return resultat
 
 
 def jours_non_travailles(db, debut: date, fin: date) -> frozenset[date]:
@@ -58,9 +68,10 @@ def jours_non_travailles(db, debut: date, fin: date) -> frozenset[date]:
 def creer_demande(db, utilisateur_id, type_, debut, fin, motif, fichier,
                   dossier_uploads, aujourd_hui, debut_apres_midi: bool = False,
                   fin_matin: bool = False):
+    types = charger(db)
     non_travailles = jours_non_travailles(db, debut, fin)
     nb_jours = verifier_dates(type_, debut, fin, aujourd_hui, debut_apres_midi, fin_matin,
-                              non_travailles)
+                              non_travailles, types=types)
     # Une case cochée sur un jour non ouvré ne retire rien : on ne l'enregistre pas.
     debut_apres_midi = debut_apres_midi and est_ouvre(debut, non_travailles)
     fin_matin = fin_matin and est_ouvre(fin, non_travailles)
@@ -77,9 +88,10 @@ def creer_demande(db, utilisateur_id, type_, debut, fin, motif, fichier,
     if chevauche(debut, fin, periodes):
         raise RegleViolee("Cette période chevauche une autre demande.")
 
-    if TYPES[type_]["solde"]:
-        disponible = _solde(db, utilisateur_id, type_) - _jours_en_attente(
-            db, utilisateur_id, type_
+    colonne = types[type_]["solde"]
+    if colonne:
+        disponible = _solde(db, utilisateur_id, colonne) - _jours_en_attente(
+            db, utilisateur_id, colonne, types
         )
         if nb_jours > disponible:
             raise RegleViolee(
@@ -87,7 +99,7 @@ def creer_demande(db, utilisateur_id, type_, debut, fin, motif, fichier,
             )
 
     chemin = nom_fichier = None
-    if TYPES[type_]["justificatif"]:
+    if types[type_]["justificatif"]:
         nom, contenu = fichier if fichier else ("", b"")
         chemin, nom_fichier = enregistrer(dossier_uploads, nom, contenu)
 
@@ -204,7 +216,8 @@ def decider(db, demande_id, accepter, commentaire, decideur_id=None):
         ).fetchone()[0]
         if not actif:
             raise RegleViolee("Ce compte est désactivé.")
-        colonne = TYPES[demande["type"]]["solde"]
+        # Le décompte actuel du type (une demande ne peut pas viser un type supprimé).
+        colonne = charger(db)[demande["type"]]["solde"]
         if accepter and colonne:
             debit = db.execute(
                 f"UPDATE utilisateurs SET {colonne} = {colonne} - ? "

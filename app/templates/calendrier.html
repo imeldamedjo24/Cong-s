@@ -29,7 +29,7 @@
         <tr>
           <th scope="row">{{ ligne['nom'] }}</th>
           {% for case in ligne['cases'] %}
-          <td{% if case['classes'] %} class="{{ case['classes'] }}"{% endif %}{% if case['titre'] %} title="{{ case['titre'] }}"{% endif %}>{% if case['titre'] %}<span class="visuellement-cache">{{ case['titre'] }}</span>{% endif %}</td>
+          <td{% if case['classes'] %} class="{{ case['classes'] }}"{% endif %}{% if case['teinte'] %} style="--couleur: {{ case['teinte'] }}"{% endif %}{% if case['titre'] %} title="{{ case['titre'] }}"{% endif %}>{% if case['titre'] %}<span class="visuellement-cache">{{ case['titre'] }}</span>{% endif %}</td>
           {% endfor %}
         </tr>
         {% endfor %}
@@ -41,8 +41,8 @@
   {% endif %}
 
   <ul class="legende">
-    {% for code, infos in types.items() %}
-    <li><i class="absence type-{{ code }}"></i>{{ infos['libelle'] }}</li>
+    {% for infos in legende.values() %}
+    <li><i class="absence" style="--couleur: {{ infos['teinte'] }}"></i>{{ infos['libelle'] }}</li>
     {% endfor %}
     <li><i class="absence attente"></i>En attente (hachuré)</li>
   </ul>

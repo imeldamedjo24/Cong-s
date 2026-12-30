@@ -46,6 +46,14 @@ def cellules(html, nom):
     return resultat
 
 
+def couleur(html, nom, jour):
+    """La couleur (variable CSS --couleur) de la case `jour` de `nom`, ou None."""
+    ligne = re.search(rf'<th scope="row">{nom}</th>(.*?)</tr>', html, re.S).group(1)
+    attributs = re.findall(r"<td([^>]*)>", ligne)[jour - 1]
+    trouve = re.search(r'style="--couleur: (#[0-9a-f]{6})"', attributs)
+    return trouve.group(1) if trouve else None
+
+
 def test_page_reservee_au_manager(app, client):
     assert client.get("/manager/calendrier").status_code == 302
     connecter(client, "Alice")
@@ -115,9 +123,12 @@ def test_absences_en_attente_et_acceptee(app, client):
     html = calendrier(client, "2026-01")
     alice, bruno = cellules(html, "Alice"), cellules(html, "Bruno")
     for jour in (9, 12):
-        assert alice[jour] == ({"absence", "type-conges_payes"}, "Congés payés, acceptée")
+        assert alice[jour] == ({"absence"}, "Congés payés, acceptée")
+        assert couleur(html, "Alice", jour) == "#f2a900"
     assert alice[10][0] == alice[11][0] == {"weekend"}
-    assert bruno[12] == ({"absence", "type-rtt", "attente"}, "RTT, en attente")
+    assert bruno[12] == ({"absence", "attente"}, "RTT, en attente")
+    assert couleur(html, "Bruno", 12) == "#1fa79a"
+    assert couleur(html, "Bruno", 13) is None
     assert bruno[13] == (set(), None)
 
 
@@ -147,8 +158,9 @@ def test_demi_journees(app, client):
 def test_absence_a_cheval_sur_deux_mois(app, client):
     deposer(app, client, "Alice", "2026-01-29", "2026-02-03", debut_apres_midi="on")
     connecter(client, "Marc")
-    fevrier = cellules(calendrier(client, "2026-02"), "Alice")
-    assert "type-conges_payes" in fevrier[2][0]
+    html = calendrier(client, "2026-02")
+    fevrier = cellules(html, "Alice")
+    assert "absence" in fevrier[2][0] and couleur(html, "Alice", 2) == "#f2a900"
     assert "demi-apres-midi" not in fevrier[2][0]
     assert fevrier[4] == (set(), None)
 

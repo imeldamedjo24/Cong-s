@@ -3,7 +3,10 @@
 {% block contenu %}
 <div class="titre-page">
   <h1>Gestion des comptes</h1>
-  <a href="{{ url_for('routes.parametres') }}">Paramètres</a>
+  <nav class="liens-page">
+    <a href="{{ url_for('routes.types_de_conge') }}">Types de congé</a>
+    <a href="{{ url_for('routes.parametres') }}">Paramètres</a>
+  </nav>
 </div>
 {% if erreur %}
   <p class="erreur">{{ erreur }}</p>

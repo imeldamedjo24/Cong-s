@@ -8,9 +8,9 @@
 <h1>Mes congés</h1>
 
 <section class="soldes" aria-label="Soldes">
-  {% for type_, s in soldes.items() %}
-  <div class="panneau solde type-{{ type_ }}">
-    <p class="solde-texte">{{ types[type_]['libelle'] }} {{ s['solde']|jours }}</p>
+  {% for s in soldes.values() %}
+  <div class="panneau solde"{% if s['teinte'] %} style="--couleur: {{ s['teinte'] }}"{% endif %}>
+    <p class="solde-texte">{{ s['libelle'] }} {{ s['solde']|jours }}</p>
     <p class="solde-detail">{% if s['en_attente'] %}dont {{ s['en_attente']|jours }} en attente de validation{% else %}aucun jour en attente{% endif %}</p>
     <div class="jours" aria-hidden="true">
       {% for etat in points_solde(s['solde'], s['en_attente']) %}<i class="{{ etat }}"></i>{% endfor %}
@@ -25,7 +25,7 @@
   <div class="ligne-champs">
     <label>Type de congé
       <select name="type" id="type">
-        {% for cle, infos in types.items() %}
+        {% for cle, infos in types_actifs.items() %}
           <option value="{{ cle }}" data-justificatif="{{ 1 if infos['justificatif'] else 0 }}"
             {% if saisie.get('type') == cle %}selected{% endif %}>{{ infos['libelle'] }}</option>
         {% endfor %}
@@ -63,7 +63,7 @@
 {% if demandes %}
 <ul class="demandes">
   {% for d in demandes %}
-  <li class="demande type-{{ d['type'] }}">
+  <li class="demande" style="--couleur: {{ types[d['type']]['teinte'] }}">
     <div class="duree">{{ d['nb_jours']|jours }}</div>
     <div class="corps">
       <p class="titre">{{ types[d['type']]['libelle'] }}</p>

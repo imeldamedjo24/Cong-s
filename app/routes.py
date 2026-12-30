@@ -24,7 +24,8 @@ from app.parametres import (MESSAGE_LOGO_TROP_GROS, ajouter_fermeture, enregistr
                             verifier_nom_entreprise)
 from app.plateforme import (creer_entreprise, entreprise_active, entreprise_de_l_email,
                             inscrire_email, supprimer_entreprise)
-from app.regles import TYPES, ZONES, RegleViolee, formater_jours, jours_feries
+from app.regles import ZONES, RegleViolee, formater_jours, jours_feries
+from app import types_conge
 
 bp = Blueprint("routes", __name__)
 
@@ -290,9 +291,11 @@ def _page_salarie(statut=200, erreur=None, saisie=None, visite=False):
     decisions = decisions_depuis(db, uid, utilisateur["derniere_visite"]) if visite else []
     if visite:
         marquer_visite(db, uid, maintenant)
+    types = types_conge.charger(db)
     return render_template(
         "salarie.html",
-        types=TYPES,
+        types=types,
+        types_actifs=types_conge.actifs(types),
         statuts=STATUTS,
         soldes=soldes(db, uid),
         demandes=demandes_de(db, uid),
@@ -367,7 +370,7 @@ def manager():
     return render_template(
         "manager.html",
         nouvelles=nouvelles,
-        types=TYPES,
+        types=types_conge.charger(db),
         statuts=STATUTS,
         en_attente=en_attente,
         absents={d["id"]: autres_absents(db, d) for d in en_attente},
@@ -397,8 +400,8 @@ def _lien_mois(jour):
     return None
 
 
-def _case(jour, absence, zone, fermetures):
-    """Classes CSS et texte au survol d'une case du calendrier.
+def _case(jour, absence, zone, fermetures, types):
+    """Classes CSS, couleur et texte au survol d'une case du calendrier.
 
     `fermetures` associe la date ISO de chaque jour de fermeture à son libellé."""
     if jour in jours_feries(jour.year, zone):
@@ -412,20 +415,21 @@ def _case(jour, absence, zone, fermetures):
         classes.append("ferie")
     # Les jours non ouvrés d'un congé restent grisés.
     if classes or absence is None:
-        return {"classes": " ".join(classes), "titre": titre}
+        return {"classes": " ".join(classes), "titre": titre, "teinte": None}
 
-    classes = ["absence", "type-" + absence["type"]]
+    type_ = types[absence["type"]]
+    classes = ["absence"]
     attente = absence["statut"] == "en_attente"
     if attente:
         classes.append("attente")
-    titre = f"{TYPES[absence['type']]['libelle']}, {'en attente' if attente else 'acceptée'}"
+    titre = f"{type_['libelle']}, {'en attente' if attente else 'acceptée'}"
     if absence["debut_apres_midi"] and jour.isoformat() == absence["date_debut"]:
         classes.append("demi-apres-midi")
         titre += ", après-midi"
     if absence["fin_matin"] and jour.isoformat() == absence["date_fin"]:
         classes.append("demi-matin")
         titre += ", matin"
-    return {"classes": " ".join(classes), "titre": titre}
+    return {"classes": " ".join(classes), "titre": titre, "teinte": type_["teinte"]}
 
 
 @bp.route("/manager/calendrier")
@@ -438,6 +442,7 @@ def calendrier():
     absences = absences_entre(db, jours[0], jours[-1])
     zone = get_parametres(db)["zone"]
     fermetures = {f["date"]: f["libelle"] for f in lister_fermetures(db)}
+    types = types_conge.charger(db)
 
     lignes = []
     for salarie_ in salaries_actifs(db):
@@ -447,7 +452,7 @@ def calendrier():
             absence = next(
                 (a for a in siennes
                  if a["date_debut"] <= jour.isoformat() <= a["date_fin"]), None)
-            cases.append(_case(jour, absence, zone, fermetures))
+            cases.append(_case(jour, absence, zone, fermetures, types))
         lignes.append({"nom": salarie_["nom"], "cases": cases})
 
     precedent = None
@@ -457,7 +462,10 @@ def calendrier():
     return render_template(
         "calendrier.html",
         titre_mois=f"{MOIS[premier.month - 1].capitalize()} {premier.year}",
-        jours=jours, lignes=lignes, types=TYPES,
+        jours=jours, lignes=lignes,
+        # Légende : les types actifs et ceux des absences du mois.
+        legende={code: infos for code, infos in types.items()
+                 if infos["actif"] or any(a["type"] == code for a in absences)},
         precedent=precedent, suivant=suivant,
     )
 
@@ -686,6 +694,80 @@ def retirer_une_fermeture(id):
     if not supprimer_fermeture(get_db(), id):
         abort(404)
     return _parametres_enregistres()
+
+
+def _saisie_type():
+    """Les champs du formulaire d'un type de congé (ajout ou modification)."""
+    return {
+        "libelle": request.form.get("libelle", ""),
+        "couleur": request.form.get("couleur", ""),
+        "decompte": request.form.get("decompte", ""),
+        "justificatif": "justificatif" in request.form,
+        "passe_autorise": "passe_autorise" in request.form,
+    }
+
+
+def _page_types(statut=200, erreur=None, saisie=None):
+    db = get_db()
+    return render_template(
+        "types_conge.html", types=types_conge.charger(db),
+        utilises=types_conge.codes_utilises(db), palette=types_conge.PALETTE,
+        decomptes=types_conge.DECOMPTES, erreur=erreur,
+        saisie=saisie or {"couleur": "ciel", "decompte": "aucun"},
+    ), statut
+
+
+def _types_enregistres(message):
+    flash(message, "succes")
+    return redirect(url_for("routes.types_de_conge"))
+
+
+@bp.route("/admin/types")
+@role_requis("admin")
+def types_de_conge():
+    return _page_types()
+
+
+@bp.route("/admin/types", methods=["POST"])
+@role_requis("admin")
+def nouveau_type():
+    saisie = _saisie_type()
+    try:
+        types_conge.ajouter(get_db(), **saisie)
+    except RegleViolee as erreur:
+        return _page_types(400, str(erreur), saisie)
+    return _types_enregistres("Type de congé ajouté.")
+
+
+@bp.route("/admin/types/<code>", methods=["POST"])
+@role_requis("admin")
+def modifier_un_type(code):
+    try:
+        if not types_conge.modifier(get_db(), code, **_saisie_type()):
+            abort(404)
+    except RegleViolee as erreur:
+        return _page_types(400, str(erreur))
+    return _types_enregistres("Type de congé modifié.")
+
+
+@bp.route("/admin/types/<code>/<action>", methods=["POST"])
+@role_requis("admin")
+def changer_un_type(code, action):
+    """Désactiver, réactiver ou supprimer un type."""
+    db = get_db()
+    try:
+        if action == "supprimer":
+            trouve, message = types_conge.supprimer(db, code), "Type de congé supprimé."
+        elif action in ("activer", "desactiver"):
+            trouve = types_conge.changer_actif(db, code, action == "activer")
+            message = "Type de congé modifié."
+        else:
+            abort(404)
+    except RegleViolee as erreur:
+        return _page_types(400, str(erreur))
+    if not trouve:
+        abort(404)
+    return _types_enregistres(message)
 
 
 @bp.route("/logo")
