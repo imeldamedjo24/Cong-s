@@ -3,7 +3,7 @@ import os
 from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from app import db, routes
+from app import db, plateforme, routes
 from app.auth import utilisateur_courant
 
 # Limite large : les fichiers de 5 à 16 Mo arrivent jusqu'au message « dépasse 5 Mo ».
@@ -28,8 +28,8 @@ def create_app(config=None):
     app.config.from_mapping(
         SECRET_KEY=os.environ.get("SECRET_KEY", "dev"),
         SESSION_COOKIE_SAMESITE="Lax",
-        DATABASE=os.path.join(app.instance_path, "conges.db"),
-        UPLOAD_FOLDER=os.path.join(app.instance_path, "uploads"),
+        # plateforme.db et un dossier entreprises/<id>/ par entreprise (base, justificatifs).
+        DOSSIER_DONNEES=app.instance_path,
         MAX_CONTENT_LENGTH=TAILLE_MAX_REQUETE,
         # Envoi des e-mails (voir README). Sans MAIL_UTILISATEUR : mode console.
         MAIL_SERVEUR=os.environ.get("MAIL_SERVEUR", "smtp.gmail.com"),
@@ -51,14 +51,14 @@ def create_app(config=None):
     # en-têtes du proxy pour que le lien d'activation soit bien en https.
     app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
 
-    os.makedirs(app.instance_path, exist_ok=True)
-    os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+    os.makedirs(app.config["DOSSIER_DONNEES"], exist_ok=True)
 
     app.teardown_appcontext(db.close_db)
+    app.teardown_appcontext(plateforme.close_plateforme)
     app.register_blueprint(routes.bp)
     app.context_processor(lambda: {"utilisateur": utilisateur_courant()})
 
     with app.app_context():
-        db.init_db()
+        plateforme.init_plateforme()
 
     return app

@@ -3,6 +3,8 @@ import math
 import re
 import sqlite3
 
+from app.db import entreprise_courante
+from app.plateforme import MESSAGE_EMAIL_PRIS, inscrire_email, retirer_email
 from app.regles import RegleViolee
 
 ROLES = {"salarie": "Salarié", "manager": "Manager", "admin": "Administrateur"}
@@ -12,7 +14,6 @@ SOLDE_MAXIMUM = 365
 
 MESSAGE_SOLDES = "Les soldes doivent être des nombres positifs, par demi-journées (ex. 12,5)."
 MESSAGE_PLAFOND = f"Les soldes ne peuvent pas dépasser {SOLDE_MAXIMUM} jours."
-MESSAGE_EMAIL_PRIS = "Cet e-mail est déjà utilisé."
 
 # Une seule adresse : ni espace, ni séparateur, qui désigneraient plusieurs destinataires.
 FORMAT_EMAIL = re.compile(r"[^@\s,;<>]+@[^@\s,;<>]+")
@@ -65,6 +66,8 @@ def _verifier(db, compte_id, nom, email, role, solde_cp, solde_rtt):
 def creer_compte(db, nom, email, role, solde_cp: float, solde_rtt: float) -> int:
     """Crée un compte actif, sans mot de passe, et renvoie son id ; lève RegleViolee."""
     nom, email = _verifier(db, None, nom, email, role, solde_cp, solde_rtt)
+    # L'annuaire d'abord : il refuse une adresse déjà prise, même par une autre entreprise.
+    inscrire_email(email, entreprise_courante())
     try:
         with db:
             curseur = db.execute(
@@ -73,8 +76,11 @@ def creer_compte(db, nom, email, role, solde_cp: float, solde_rtt: float) -> int
                 " VALUES (?, ?, ?, ?, ?)",
                 (nom, email, role, solde_cp, solde_rtt),
             )
-    except sqlite3.IntegrityError:  # même e-mail enregistré entre-temps
-        raise RegleViolee(MESSAGE_EMAIL_PRIS) from None
+    except Exception as erreur:
+        retirer_email(email)  # le compte n'existe pas : l'adresse redevient libre
+        if isinstance(erreur, sqlite3.IntegrityError):  # même e-mail enregistré entre-temps
+            raise RegleViolee(MESSAGE_EMAIL_PRIS) from None
+        raise
     return curseur.lastrowid
 
 
@@ -98,6 +104,10 @@ def modifier_compte(db, compte_id, admin_id, nom, email, role, solde_cp, solde_r
     # None : COALESCE garde alors la valeur en base.
     nouveau_cp = None if solde_cp == solde_cp_initial else solde_cp
     nouveau_rtt = None if solde_rtt == solde_rtt_initial else solde_rtt
+    ancien_email = compte["email"]
+    if email != ancien_email:
+        # Nouvelle adresse réservée d'abord ; l'ancienne n'est libérée qu'après la mise à jour.
+        inscrire_email(email, entreprise_courante())
     try:
         with db:
             db.execute(
@@ -112,5 +122,11 @@ def modifier_compte(db, compte_id, admin_id, nom, email, role, solde_cp, solde_r
                 (nom, email, role, nouveau_cp, nouveau_rtt, actif,
                  actif, email, actif, email, compte_id),
             )
-    except sqlite3.IntegrityError:
-        raise RegleViolee(MESSAGE_EMAIL_PRIS) from None
+    except Exception as erreur:
+        if email != ancien_email:
+            retirer_email(email)
+        if isinstance(erreur, sqlite3.IntegrityError):
+            raise RegleViolee(MESSAGE_EMAIL_PRIS) from None
+        raise
+    if email != ancien_email:
+        retirer_email(ancien_email)

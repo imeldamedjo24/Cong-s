@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from app.db import get_db
-from tests.conftest import connecter
+from tests.conftest import connecter, dans_entreprise
 
 SOLDE_INSUFFISANT = "Solde insuffisant pour accepter cette demande."
 PROPRE_DEMANDE = "Vous ne pouvez pas traiter votre propre demande."
@@ -26,7 +26,7 @@ def manager(app):
 
 
 def sql(app, requete):
-    with app.app_context():
+    with dans_entreprise(app):
         db = get_db()
         ligne = db.execute(requete).fetchone()
         db.commit()

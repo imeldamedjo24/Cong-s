@@ -5,7 +5,7 @@ from werkzeug.security import check_password_hash
 
 from app import create_app
 from app.db import COLONNES_REQUISES, get_db
-from tests.conftest import connecter
+from tests.conftest import connecter, dans_entreprise
 
 MESSAGE = "E-mail ou mot de passe incorrect."
 
@@ -103,7 +103,7 @@ def test_email_majuscules_espaces_ok(client):
 
 
 def test_mot_de_passe_hache(app):
-    with app.app_context():
+    with dans_entreprise(app):
         ligne = get_db().execute(
             "SELECT mot_de_passe_hash FROM utilisateurs WHERE email = 'alice@conges.local'"
         ).fetchone()
@@ -140,7 +140,8 @@ def test_page_erreur_garde_lien_accueil(client):
 
 
 def test_ancienne_base_message_clair(tmp_path):
-    chemin = tmp_path / "ancienne.db"
+    # Ancienne installation : une seule base conges.db à la racine des données.
+    chemin = tmp_path / "conges.db"
     connexion = sqlite3.connect(chemin)
     connexion.execute(
         "CREATE TABLE utilisateurs (id INTEGER PRIMARY KEY, nom TEXT, role TEXT,"
@@ -149,12 +150,15 @@ def test_ancienne_base_message_clair(tmp_path):
     connexion.commit()
     connexion.close()
     with pytest.raises(RuntimeError, match="ancienne version"):
-        create_app({"TESTING": True, "DATABASE": str(chemin),
-                    "UPLOAD_FOLDER": str(tmp_path / "uploads")})
+        create_app({"TESTING": True, "DOSSIER_DONNEES": str(tmp_path)})
 
 
 def test_base_sans_demi_journees_refusee(tmp_path):
-    chemin = tmp_path / "ancienne.db"
+    config = {"TESTING": True, "DOSSIER_DONNEES": str(tmp_path)}
+    create_app(config)
+    # La base de la démo est remplacée par une base d'une version plus ancienne.
+    chemin = tmp_path / "entreprises" / "1" / "conges.db"
+    chemin.unlink()
     connexion = sqlite3.connect(chemin)
     connexion.executescript(
         "CREATE TABLE utilisateurs (id INTEGER PRIMARY KEY, email TEXT);"
@@ -162,12 +166,11 @@ def test_base_sans_demi_journees_refusee(tmp_path):
     )
     connexion.close()
     with pytest.raises(RuntimeError, match="ancienne version"):
-        create_app({"TESTING": True, "DATABASE": str(chemin),
-                    "UPLOAD_FOLDER": str(tmp_path / "uploads")})
+        create_app(config)
 
 
 def test_colonnes_requises_couvrent_tout_le_schema(app):
-    with app.app_context():
+    with dans_entreprise(app):
         db = get_db()
         for table, requises in COLONNES_REQUISES.items():
             colonnes = {c["name"] for c in db.execute(f"PRAGMA table_info({table})")}

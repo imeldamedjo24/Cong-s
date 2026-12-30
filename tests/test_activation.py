@@ -7,7 +7,7 @@ import pytest
 from app.activation import activer, compte_pour_jeton, generer_lien_activation
 from app.db import get_db
 from app.regles import RegleViolee
-from tests.conftest import connecter, emails, lien_recu
+from tests.conftest import connecter, dans_entreprise, emails, lien_recu
 
 INVALIDE = ("Ce lien n&#39;est plus valide. "
             "Utilisez « Mot de passe oublié ? » ou demandez-en un nouveau "
@@ -16,18 +16,18 @@ SECRET = "mon-secret-2026"
 
 
 def lire(app, email):
-    with app.app_context():
+    with dans_entreprise(app):
         return dict(get_db().execute(
             "SELECT * FROM utilisateurs WHERE email = ?", (email,)).fetchone())
 
 
 def generer(app, email, maintenant=None):
-    with app.app_context():
+    with dans_entreprise(app):
         return generer_lien_activation(get_db(), lire(app, email)["id"], maintenant)
 
 
 def choisir(client, jeton, nouveau=SECRET, confirmation=SECRET):
-    return client.post(f"/activer/{jeton}", data={
+    return client.post(f"/activer/1/{jeton}", data={
         "nouveau_mot_de_passe": nouveau, "confirmation": confirmation})
 
 
@@ -38,7 +38,7 @@ def se_connecter(app, email, mot_de_passe):
 
 def jeton_recu(app, email):
     lien = lien_recu(app, email)
-    assert lien.startswith("http://localhost/activer/")
+    assert lien.startswith("http://localhost/activer/1/")
     return lien.rsplit("/", 1)[1]
 
 
@@ -87,7 +87,7 @@ def test_creation_lien_activation_connexion(admin, app):
     assert compte["jeton_activation"] == hashlib.sha256(jeton.encode()).hexdigest()
 
     employe = app.test_client()
-    formulaire = employe.get(f"/activer/{jeton}")
+    formulaire = employe.get(f"/activer/1/{jeton}")
     assert formulaire.status_code == 200
     texte = formulaire.get_data(as_text=True)
     for attendu in ("<h1>Choisir mon mot de passe</h1>", "Chloé", "chloe@conges.local",
@@ -108,7 +108,7 @@ def test_creation_lien_activation_connexion(admin, app):
 def test_lien_a_usage_unique(client, app):
     jeton = generer(app, "ines@conges.local")
     assert choisir(client, jeton).status_code == 302
-    for reponse in (client.get(f"/activer/{jeton}"),
+    for reponse in (client.get(f"/activer/1/{jeton}"),
                     choisir(client, jeton, "autre-secret", "autre-secret")):
         assert reponse.status_code == 400
         assert INVALIDE in reponse.get_data(as_text=True)
@@ -118,15 +118,15 @@ def test_lien_a_usage_unique(client, app):
 def test_nouveau_lien_annule_l_ancien(client, app):
     ancien = generer(app, "ines@conges.local")
     recent = generer(app, "ines@conges.local")
-    assert client.get(f"/activer/{ancien}").status_code == 400
-    assert client.get(f"/activer/{recent}").status_code == 200
+    assert client.get(f"/activer/1/{ancien}").status_code == 400
+    assert client.get(f"/activer/1/{recent}").status_code == 200
 
 
 def test_expiration_a_sept_jours(app):
     depart = datetime(2026, 1, 5, 9, 0, 0)
     jeton = generer(app, "ines@conges.local", depart)
     assert lire(app, "ines@conges.local")["jeton_expire_le"] == "2026-01-12T09:00:00"
-    with app.app_context():
+    with dans_entreprise(app):
         db = get_db()
         assert compte_pour_jeton(db, jeton, depart + timedelta(days=7, seconds=-1))
         assert compte_pour_jeton(db, jeton, depart + timedelta(days=7)) is None
@@ -137,18 +137,18 @@ def test_expiration_a_sept_jours(app):
 
 def test_lien_expire_refuse_par_la_page(client, app):
     jeton = generer(app, "ines@conges.local", datetime.now() - timedelta(days=8))
-    for reponse in (client.get(f"/activer/{jeton}"), choisir(client, jeton)):
+    for reponse in (client.get(f"/activer/1/{jeton}"), choisir(client, jeton)):
         assert reponse.status_code == 400
         assert INVALIDE in reponse.get_data(as_text=True)
 
 
 def test_compte_desactive_lien_invalide(client, app):
     jeton = generer(app, "ines@conges.local")
-    with app.app_context():
+    with dans_entreprise(app):
         db = get_db()
         db.execute("UPDATE utilisateurs SET actif = 0 WHERE email = 'ines@conges.local'")
         db.commit()
-    for reponse in (client.get(f"/activer/{jeton}"), choisir(client, jeton)):
+    for reponse in (client.get(f"/activer/1/{jeton}"), choisir(client, jeton)):
         assert reponse.status_code == 400
         texte = reponse.get_data(as_text=True)
         assert INVALIDE in texte and "ines@conges.local" not in texte
@@ -157,7 +157,7 @@ def test_compte_desactive_lien_invalide(client, app):
 
 @pytest.mark.parametrize("methode", ["get", "post"])
 def test_jeton_fantaisiste(client, methode):
-    reponse = getattr(client, methode)("/activer/n-importe-quoi")
+    reponse = getattr(client, methode)("/activer/1/n-importe-quoi")
     assert reponse.status_code == 400
     texte = reponse.get_data(as_text=True)
     assert INVALIDE in texte and 'href="/connexion"' in texte
@@ -219,16 +219,16 @@ def test_lien_sans_session(client, app):
 
 
 def test_referrer_policy_partout(client):
-    for url in ("/connexion", "/inexistante", "/static/style.css", "/activer/x", "/"):
+    for url in ("/connexion", "/inexistante", "/static/style.css", "/activer/1/x", "/"):
         assert client.get(url).headers["Referrer-Policy"] == "same-origin", url
 
 
 def test_pas_de_cache_sur_la_page_du_lien(client, app):
     jeton = generer(app, "ines@conges.local")
     reponses = [
-        client.get(f"/activer/{jeton}"),
+        client.get(f"/activer/1/{jeton}"),
         choisir(client, jeton, "court", "court"),
-        client.get("/activer/n-importe-quoi"),
+        client.get("/activer/1/n-importe-quoi"),
     ]
     for reponse in reponses:
         assert reponse.headers["Cache-Control"] == "no-store"
@@ -237,7 +237,7 @@ def test_pas_de_cache_sur_la_page_du_lien(client, app):
 def test_lien_en_https_derriere_un_proxy(admin, app):
     ines = lire(app, "ines@conges.local")
     admin.post(f"/admin/comptes/{ines['id']}/lien", headers={"X-Forwarded-Proto": "https"})
-    assert lien_recu(app, "ines@conges.local").startswith("https://localhost/activer/")
+    assert lien_recu(app, "ines@conges.local").startswith("https://localhost/activer/1/")
 
 
 def test_changer_son_mot_de_passe_annule_le_lien(client, app):
@@ -248,7 +248,7 @@ def test_changer_son_mot_de_passe_annule_le_lien(client, app):
         "nouveau_mot_de_passe": SECRET, "confirmation": SECRET})
     compte = lire(app, "alice@conges.local")
     assert (compte["jeton_activation"], compte["jeton_expire_le"]) == (None, None)
-    assert app.test_client().get(f"/activer/{jeton}").status_code == 400
+    assert app.test_client().get(f"/activer/1/{jeton}").status_code == 400
 
 
 def modifier_ines(admin, app, **en_plus):
@@ -261,12 +261,12 @@ def modifier_ines(admin, app, **en_plus):
 def test_desactiver_annule_le_lien(admin, app):
     jeton = generer(app, "ines@conges.local")
     modifier_ines(admin, app, actif="on")  # une modification ordinaire le conserve
-    assert app.test_client().get(f"/activer/{jeton}").status_code == 200
+    assert app.test_client().get(f"/activer/1/{jeton}").status_code == 200
     modifier_ines(admin, app)  # case « Compte actif » décochée
     compte = lire(app, "ines@conges.local")
     assert (compte["jeton_activation"], compte["jeton_expire_le"]) == (None, None)
     modifier_ines(admin, app, actif="on")
-    assert app.test_client().get(f"/activer/{jeton}").status_code == 400
+    assert app.test_client().get(f"/activer/1/{jeton}").status_code == 400
 
 
 def test_compte_desactive_sans_bouton_de_lien(admin, app):

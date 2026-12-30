@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from app.db import get_db
-from tests.conftest import connecter
+from tests.conftest import connecter, dans_entreprise
 
 AUJOURD_HUI = date(2026, 1, 5)  # un lundi
 
@@ -21,7 +21,7 @@ def demande_alice(app, client):
 
 
 def solde_alice(app):
-    with app.app_context():
+    with dans_entreprise(app):
         return get_db().execute(
             "SELECT solde_conges_payes FROM utilisateurs WHERE nom = 'Alice'"
         ).fetchone()[0]

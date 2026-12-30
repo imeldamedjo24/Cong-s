@@ -8,7 +8,7 @@ from app import create_app
 from app.admin import creer_compte, modifier_compte
 from app.db import get_db
 from app.regles import RegleViolee
-from tests.conftest import connecter
+from tests.conftest import connecter, dans_entreprise
 
 REFUS_SOI = "Vous ne pouvez pas désactiver votre compte ni changer votre propre rôle."
 REFUS_SOLDES = ("Les soldes doivent être des nombres positifs, "
@@ -19,7 +19,7 @@ REFUS_PLAFOND = "Les soldes ne peuvent pas dépasser 365 jours."
 
 
 def lire(app, email):
-    with app.app_context():
+    with dans_entreprise(app):
         ligne = get_db().execute(
             "SELECT * FROM utilisateurs WHERE email = ?", (email,)
         ).fetchone()
@@ -248,7 +248,7 @@ def test_admin_peut_changer_son_nom(admin, app):
 
 
 def test_fonctions_de_donnees(app):
-    with app.app_context():
+    with dans_entreprise(app):
         db = get_db()
         cle = creer_compte(db, "Dan", "dan@conges.local", "manager", 0, 0)
         modifier_compte(db, cle, 0, "Dan", "DAN@conges.local", "admin", 1.5, 0, True)
@@ -259,10 +259,9 @@ def test_fonctions_de_donnees(app):
 
 
 def test_base_sans_colonne_actif_refusee(tmp_path):
-    chemin = tmp_path / "ancienne.db"
-    config = {"TESTING": True, "DATABASE": str(chemin),
-              "UPLOAD_FOLDER": str(tmp_path / "uploads")}
+    config = {"TESTING": True, "DOSSIER_DONNEES": str(tmp_path)}
     create_app(config)
+    chemin = tmp_path / "entreprises" / "1" / "conges.db"
     connexion = sqlite3.connect(chemin)
     connexion.execute("ALTER TABLE utilisateurs DROP COLUMN actif")
     connexion.close()
@@ -302,7 +301,7 @@ class LecteurFormulaire(HTMLParser):
 
 def debiter_alice(app, jours):
     """Comme une acceptation survenue pendant que le formulaire est ouvert."""
-    with app.app_context():
+    with dans_entreprise(app):
         db = get_db()
         db.execute("UPDATE utilisateurs SET solde_conges_payes = solde_conges_payes - ?"
                    " WHERE email = 'alice@conges.local'", (jours,))

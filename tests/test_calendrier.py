@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from app.db import get_db
-from tests.conftest import connecter
+from tests.conftest import connecter, dans_entreprise
 
 AUJOURD_HUI = date(2026, 1, 5)  # un lundi
 
@@ -21,7 +21,7 @@ def deposer(app, client, nom, debut, fin, type_="conges_payes", **cases):
 
 
 def executer(app, sql, parametres=()):
-    with app.app_context():
+    with dans_entreprise(app):
         db = get_db()
         db.execute(sql, parametres)
         db.commit()

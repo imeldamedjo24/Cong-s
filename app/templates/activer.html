@@ -20,7 +20,7 @@
       {% if erreur %}
         <p class="erreur">{{ erreur }}</p>
       {% endif %}
-      <form method="post" action="{{ url_for('routes.activation', jeton=jeton) }}" class="formulaire-connexion">
+      <form method="post" action="{{ url_for('routes.activation', entreprise_id=entreprise_id, jeton=jeton) }}" class="formulaire-connexion">
         <label class="champ-icone">
           <span class="libelle">Nouveau mot de passe (8 caractères minimum)</span>
           <span class="saisie">

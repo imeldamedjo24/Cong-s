@@ -2,7 +2,7 @@ import pytest
 from werkzeug.security import check_password_hash
 
 from app.db import get_db
-from tests.conftest import connecter
+from tests.conftest import connecter, dans_entreprise
 
 NOUVEAU = "nouveau-secret"
 
@@ -16,7 +16,7 @@ def changer(client, actuel="alice2026", nouveau=NOUVEAU, confirmation=NOUVEAU):
 
 
 def hachage_alice(app):
-    with app.app_context():
+    with dans_entreprise(app):
         return get_db().execute(
             "SELECT mot_de_passe_hash FROM utilisateurs WHERE email = 'alice@conges.local'"
         ).fetchone()["mot_de_passe_hash"]

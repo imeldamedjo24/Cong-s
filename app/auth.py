@@ -3,7 +3,8 @@ from functools import wraps
 from flask import abort, redirect, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from app.db import get_db
+from app.db import get_db, utiliser_entreprise
+from app.plateforme import entreprise_active, entreprise_de_l_email
 from app.regles import RegleViolee
 
 # Hachage factice : sert à dépenser le même temps de calcul quand l'e-mail est inconnu.
@@ -11,14 +12,22 @@ HASH_FACTICE = generate_password_hash("mot de passe factice")
 
 
 def utilisateur_courant():
-    """L'utilisateur choisi en session, ou None (session vidée si le compte est désactivé)."""
+    """L'utilisateur de la session, ou None.
+
+    La session garde l'entreprise et l'utilisateur. Si l'entreprise n'existe plus ou est
+    désactivée, ou si le compte est désactivé, la session est vidée : retour à la connexion."""
+    entreprise_id = session.get("entreprise_id")
     utilisateur_id = session.get("utilisateur_id")
-    if utilisateur_id is None:
+    if entreprise_id is None or utilisateur_id is None:
         return None
+    if not entreprise_active(entreprise_id):
+        session.clear()
+        return None
+    utiliser_entreprise(entreprise_id)
     utilisateur = get_db().execute(
         "SELECT * FROM utilisateurs WHERE id = ?", (utilisateur_id,)
     ).fetchone()
-    if utilisateur is not None and not utilisateur["actif"]:
+    if utilisateur is None or not utilisateur["actif"]:
         session.clear()
         return None
     return utilisateur
@@ -27,10 +36,16 @@ def utilisateur_courant():
 def verifier_identifiants(email, mot_de_passe):
     """L'utilisateur dont l'e-mail et le mot de passe correspondent, ou None.
 
+    L'annuaire donne l'entreprise de l'adresse, qui devient l'entreprise courante.
     Un compte désactivé ou pas encore activé est refusé comme un mot de passe faux."""
-    utilisateur = get_db().execute(
-        "SELECT * FROM utilisateurs WHERE email = ?", (email.strip().lower(),)
-    ).fetchone()
+    email = email.strip().lower()
+    entreprise_id = entreprise_de_l_email(email)
+    utilisateur = None
+    if entreprise_id is not None and entreprise_active(entreprise_id):
+        utiliser_entreprise(entreprise_id)
+        utilisateur = get_db().execute(
+            "SELECT * FROM utilisateurs WHERE email = ?", (email,)
+        ).fetchone()
     if utilisateur is None or utilisateur["mot_de_passe_hash"] is None:
         # On vérifie quand même un hachage factice, pour que la durée de la
         # réponse ne révèle pas si l'e-mail existe.

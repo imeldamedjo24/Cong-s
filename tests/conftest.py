@@ -1,8 +1,10 @@
 import re
+from contextlib import contextmanager
 
 import pytest
 
 from app import create_app
+from app.db import get_db, utiliser_entreprise
 
 # Identifiants de démo (voir README).
 IDENTIFIANTS = {
@@ -17,13 +19,20 @@ IDENTIFIANTS = {
 def app(tmp_path):
     return create_app({
         "TESTING": True,
-        "DATABASE": str(tmp_path / "test.db"),
-        "UPLOAD_FOLDER": str(tmp_path / "uploads"),
+        "DOSSIER_DONNEES": str(tmp_path),
         # Les tests ne dépendent pas des variables d'environnement du poste.
         "MAIL_UTILISATEUR": "",
         "MAIL_MOT_DE_PASSE": "",
         "URL_PUBLIQUE": "",
     })
+
+
+@contextmanager
+def dans_entreprise(app, entreprise_id=1):
+    """Contexte d'application où get_db() ouvre la base de cette entreprise (démo : 1)."""
+    with app.app_context():
+        utiliser_entreprise(entreprise_id)
+        yield get_db()
 
 
 @pytest.fixture
@@ -45,4 +54,4 @@ def emails(app):
 def lien_recu(app, destinataire):
     """Le lien du dernier e-mail reçu par `destinataire`."""
     corps = [m for m in emails(app) if m["destinataire"] == destinataire][-1]["corps"]
-    return re.search(r"https?://\S+/activer/[\w-]+", corps)[0]
+    return re.search(r"https?://\S+/activer/\d+/[\w-]+", corps)[0]

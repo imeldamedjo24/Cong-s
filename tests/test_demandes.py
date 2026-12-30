@@ -5,8 +5,9 @@ from datetime import date
 import pytest
 
 from app import demandes
-from app.db import get_db
+from app.db import dossier_uploads, get_db
 from app.regles import RegleViolee
+from tests.conftest import dans_entreprise
 
 AUJOURD_HUI = date(2027, 1, 4)  # un lundi
 PDF = ("arret.pdf", b"%PDF-1.4 contenu")
@@ -14,7 +15,7 @@ PDF = ("arret.pdf", b"%PDF-1.4 contenu")
 
 @pytest.fixture
 def db(app):
-    with app.app_context():
+    with dans_entreprise(app):
         yield get_db()
 
 
@@ -26,7 +27,7 @@ def creer(app, db, nom="Alice", type_="conges_payes", debut=date(2027, 1, 11),
           fin=date(2027, 1, 15), fichier=None):
     return demandes.creer_demande(
         db, id_de(db, nom), type_, debut, fin, "motif", fichier,
-        app.config["UPLOAD_FOLDER"], AUJOURD_HUI,
+        dossier_uploads(), AUJOURD_HUI,
     )
 
 
@@ -78,7 +79,7 @@ def test_maladie_avec_pdf_ok_et_fichier_sur_disque(app, db):
     demande = demandes.get_demande(db, demande_id)
     assert demande["justificatif_nom"] == "arret.pdf"
     assert os.path.exists(
-        os.path.join(app.config["UPLOAD_FOLDER"], demande["justificatif_chemin"])
+        os.path.join(dossier_uploads(), demande["justificatif_chemin"])
     )
 
 
@@ -86,7 +87,7 @@ def test_fichier_ignore_pour_conges_payes(app, db):
     demande_id = creer(app, db, fichier=PDF)
     demande = demandes.get_demande(db, demande_id)
     assert demande["justificatif_chemin"] is None
-    assert os.listdir(app.config["UPLOAD_FOLDER"]) == []
+    assert os.listdir(dossier_uploads()) == []
 
 
 def test_acceptation_debite_le_solde(app, db):
@@ -163,7 +164,7 @@ def test_echec_insertion_supprime_le_fichier(app, db, monkeypatch):
 
     with pytest.raises(sqlite3.OperationalError):
         creer(app, DbCassee(db), type_="maladie", fichier=PDF)
-    assert os.listdir(app.config["UPLOAD_FOLDER"]) == []
+    assert os.listdir(dossier_uploads()) == []
 
 
 def test_soldes_et_listes(app, db):
@@ -180,7 +181,7 @@ def test_demi_journee_debitee_une_seule_fois(app, db):
     jour = date(2027, 1, 11)
     demande_id = demandes.creer_demande(
         db, id_de(db, "Alice"), "conges_payes", jour, jour, "", None,
-        app.config["UPLOAD_FOLDER"], AUJOURD_HUI, debut_apres_midi=True,
+        dossier_uploads(), AUJOURD_HUI, debut_apres_midi=True,
     )
     demande = demandes.get_demande(db, demande_id)
     assert (demande["nb_jours"], demande["debut_apres_midi"], demande["fin_matin"]) == (0.5, 1, 0)
@@ -193,7 +194,7 @@ def test_demi_journee_debitee_une_seule_fois(app, db):
 def test_case_sur_jour_non_ouvre_non_enregistree(app, db):
     demande_id = demandes.creer_demande(
         db, id_de(db, "Alice"), "conges_payes", date(2027, 1, 16), date(2027, 1, 23),
-        "", None, app.config["UPLOAD_FOLDER"], AUJOURD_HUI,
+        "", None, dossier_uploads(), AUJOURD_HUI,
         debut_apres_midi=True, fin_matin=True,
     )
     demande = demandes.get_demande(db, demande_id)

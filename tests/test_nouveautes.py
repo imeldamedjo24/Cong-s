@@ -2,7 +2,7 @@ from datetime import date
 
 from app.db import get_db
 from app.demandes import marquer_visite
-from tests.conftest import connecter
+from tests.conftest import connecter, dans_entreprise
 
 AUJOURD_HUI = date(2026, 1, 5)
 
@@ -96,15 +96,15 @@ def test_salarie_voit_refus(app, client):
 
 def test_decide_le_renseigne(app, client):
     deposer(app, client, "Alice")
-    with app.app_context():
+    with dans_entreprise(app):
         assert get_db().execute("SELECT decide_le FROM demandes").fetchone()[0] is None
     decider(client, "accepter")
-    with app.app_context():
+    with dans_entreprise(app):
         assert get_db().execute("SELECT decide_le FROM demandes").fetchone()[0] is not None
 
 
 def test_marquer_visite_enregistre_l_instant_donne(app):
-    with app.app_context():
+    with dans_entreprise(app):
         db = get_db()
         marquer_visite(db, 1, "2026-01-05T10:00:00.000001")
         ligne = db.execute("SELECT derniere_visite FROM utilisateurs WHERE id = 1").fetchone()

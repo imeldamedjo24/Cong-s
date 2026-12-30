@@ -3,6 +3,7 @@ import html
 import re
 import smtplib
 from datetime import datetime, timedelta
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -10,7 +11,7 @@ from app import create_app
 from app.activation import compte_pour_jeton
 from app.db import get_db
 from app.emails import EnvoiImpossible, envoyer_email
-from tests.conftest import connecter, emails, lien_recu
+from tests.conftest import connecter, dans_entreprise, emails, lien_recu
 
 REPONSE_OUBLI = ("Si un compte actif correspond à cette adresse, "
                  "un e-mail vient de lui être envoyé.")
@@ -29,7 +30,7 @@ def admin(app):
 
 
 def lire(app, email):
-    with app.app_context():
+    with dans_entreprise(app):
         return dict(get_db().execute(
             "SELECT * FROM utilisateurs WHERE email = ?", (email,)).fetchone())
 
@@ -48,7 +49,7 @@ def oublie(client, email, **options):
 
 
 def chemin(lien):
-    return "/activer/" + lien.rsplit("/", 1)[1]
+    return urlsplit(lien).path
 
 
 def choisir(client, lien):
@@ -81,7 +82,7 @@ def test_l_admin_ne_voit_jamais_le_lien(app, admin):
     pages.append(admin.get("/admin"))
     assert len(emails(app)) == 3
     for message in emails(app):
-        jeton = re.search(r"/activer/([\w-]+)", message["corps"])[1]
+        jeton = re.search(r"/activer/\d+/([\w-]+)", message["corps"])[1]
         for page in pages:
             assert jeton not in texte(page)
             assert "/activer/" not in texte(page)
@@ -113,7 +114,7 @@ def test_reinitialisation_valable_une_heure(app, admin, demandeur):
     assert "Si vous n'attendiez pas ce message, ignorez-le." in message["corps"]
     lien = lien_recu(app, "alice@conges.local")
     jeton = lien.rsplit("/", 1)[1]
-    with app.app_context():
+    with dans_entreprise(app):
         db = get_db()
         assert compte_pour_jeton(db, jeton, avant + timedelta(minutes=59))
         assert compte_pour_jeton(db, jeton, apres + timedelta(hours=1)) is None
@@ -138,7 +139,7 @@ def test_page_connexion_propose_mot_de_passe_oublie(client):
     ("", None),
 ])
 def test_oubli_meme_reponse_envoi_aux_seuls_comptes_actifs(app, client, email, destinataire):
-    with app.app_context():
+    with dans_entreprise(app):
         db = get_db()
         db.execute("UPDATE utilisateurs SET actif = 0 WHERE email = 'bruno@conges.local'")
         db.commit()
@@ -154,7 +155,7 @@ def test_url_publique_insensible_a_l_en_tete_host(app, admin):
     envoyer_depuis_l_admin(app, admin, "ines@conges.local")
     for email in ("alice@conges.local", "ines@conges.local"):
         assert lien_recu(app, email).startswith(
-            "https://pseudo.pythonanywhere.com/activer/")
+            "https://pseudo.pythonanywhere.com/activer/1/")
     assert "pirate.example" not in emails(app)[0]["corps"]
 
 
@@ -168,8 +169,7 @@ def test_changer_l_email_annule_le_lien_envoye_a_l_ancienne_adresse(app, admin):
 
 
 def test_configuration_lue_dans_l_environnement(tmp_path, monkeypatch):
-    base = {"TESTING": True, "DATABASE": str(tmp_path / "t.db"),
-            "UPLOAD_FOLDER": str(tmp_path / "u")}
+    base = {"TESTING": True, "DOSSIER_DONNEES": str(tmp_path)}
     for nom in ("MAIL_SERVEUR", "MAIL_PORT", "MAIL_UTILISATEUR", "MAIL_MOT_DE_PASSE",
                 "MAIL_EXPEDITEUR", "URL_PUBLIQUE"):
         monkeypatch.delenv(nom, raising=False)
@@ -311,7 +311,7 @@ def test_adresse_invalide_refusee_a_la_creation(app, admin, email):
 
 def test_oubli_adresse_invalide_meme_reponse_sans_envoi(app, client):
     # Même une adresse invalide déjà enregistrée ne reçoit rien.
-    with app.app_context():
+    with dans_entreprise(app):
         db = get_db()
         db.execute("UPDATE utilisateurs SET email = 'a@x.org,b@x.org'"
                    " WHERE email = 'alice@conges.local'")
@@ -330,8 +330,7 @@ def test_oubli_adresse_invalide_meme_reponse_sans_envoi(app, client):
 ])
 def test_avertissements_de_configuration(tmp_path, caplog, utilisateur, url, attendus):
     config = create_app({
-        "TESTING": True, "DATABASE": str(tmp_path / "t.db"),
-        "UPLOAD_FOLDER": str(tmp_path / "u"),
+        "TESTING": True, "DOSSIER_DONNEES": str(tmp_path),
         "MAIL_UTILISATEUR": utilisateur, "URL_PUBLIQUE": url}).config
     assert config["URL_PUBLIQUE"] == url.rstrip("/")
     messages = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]

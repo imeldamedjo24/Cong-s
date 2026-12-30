@@ -6,7 +6,7 @@ import pytest
 
 from app.db import get_db
 from app.routes import points_solde
-from tests.conftest import connecter
+from tests.conftest import connecter, dans_entreprise
 
 AUJOURD_HUI = date(2026, 1, 5)  # un lundi
 
@@ -200,7 +200,7 @@ def test_deux_cases_un_seul_jour_refusees_et_cases_conservees(alice):
 
 
 def test_solde_avec_demi_journee(app, alice):
-    with app.app_context():
+    with dans_entreprise(app):
         db = get_db()
         db.execute("UPDATE utilisateurs SET solde_conges_payes = 2.5, solde_rtt = 0")
         db.commit()

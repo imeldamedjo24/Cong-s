@@ -1,7 +1,7 @@
+import os
 import sqlite3
 
 from flask import current_app, g
-from werkzeug.security import generate_password_hash
 
 UTILISATEURS_INITIAUX = [
     # (nom, e-mail, mot de passe de démo, rôle, solde CP, solde RTT)
@@ -16,6 +16,8 @@ UTILISATEURS_INITIAUX = [
     ("Thomas", "thomas@conges.local", None, "salarie", 25, 10),
 ]
 
+MESSAGE_ANCIENNE_VERSION = ("Base de données d'une ancienne version : "
+                            "supprimez le dossier instance/ puis relancez l'application.")
 
 # Toutes les colonnes de schema.sql : s'il en manque une, la base vient d'une ancienne version.
 COLONNES_REQUISES = {
@@ -31,10 +33,43 @@ COLONNES_REQUISES = {
 }
 
 
+def dossier_entreprise(entreprise_id: int) -> str:
+    """Dossier des fichiers d'une entreprise : sa base, ses justificatifs, son logo."""
+    return os.path.join(current_app.config["DOSSIER_DONNEES"], "entreprises",
+                        str(int(entreprise_id)))
+
+
+def dossier_uploads() -> str:
+    """Dossier des justificatifs de l'entreprise courante."""
+    return os.path.join(dossier_entreprise(entreprise_courante()), "uploads")
+
+
+def utiliser_entreprise(entreprise_id: int) -> None:
+    """Choisit l'entreprise dont get_db() ouvrira la base pendant cette requête.
+
+    Si une base d'une autre entreprise était ouverte, on la ferme : une connexion ne
+    sert jamais à deux entreprises."""
+    if g.get("entreprise_id") != entreprise_id:
+        close_db()
+        g.entreprise_id = entreprise_id
+
+
+def entreprise_courante() -> int:
+    """Le numéro de l'entreprise courante ; RuntimeError s'il n'y en a pas."""
+    entreprise_id = g.get("entreprise_id")
+    if entreprise_id is None:
+        raise RuntimeError("Aucune entreprise courante : appelez utiliser_entreprise().")
+    return entreprise_id
+
+
 def get_db():
-    """Connexion SQLite de la requête en cours (ouverte à la demande)."""
+    """Connexion SQLite à la base de l'entreprise courante (ouverte à la demande).
+
+    C'est la seule façon d'ouvrir une base d'entreprise : les données d'une entreprise
+    ne peuvent donc pas se mélanger avec celles d'une autre."""
     if "db" not in g:
-        g.db = sqlite3.connect(current_app.config["DATABASE"])
+        chemin = os.path.join(dossier_entreprise(entreprise_courante()), "conges.db")
+        g.db = sqlite3.connect(chemin)
         g.db.row_factory = sqlite3.Row
     return g.db
 
@@ -45,29 +80,25 @@ def close_db(erreur=None):
         db.close()
 
 
+def verifier_colonnes(connexion, colonnes_requises, message) -> None:
+    """Lève RuntimeError(message) s'il manque une colonne : la base est trop ancienne."""
+    for nom_table, requises in colonnes_requises.items():
+        colonnes = [c["name"] for c in connexion.execute(f"PRAGMA table_info({nom_table})")]
+        if not set(requises) <= set(colonnes):
+            raise RuntimeError(message)
+
+
 def init_db():
-    """Crée le schéma et les utilisateurs initiaux si la base est vide."""
+    """Crée le schéma de l'entreprise courante si sa base est vide, sinon le vérifie.
+
+    Sert à la création d'une entreprise (démo, inscription) et au démarrage."""
     db = get_db()
     table = db.execute(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'utilisateurs'"
     ).fetchone()
     if table is not None:
-        for nom_table, requises in COLONNES_REQUISES.items():
-            colonnes = [c["name"] for c in db.execute(f"PRAGMA table_info({nom_table})")]
-            if not set(requises) <= set(colonnes):
-                raise RuntimeError(
-                    "Base de données d'une ancienne version : "
-                    "supprimez le dossier instance/ puis relancez l'application."
-                )
+        verifier_colonnes(db, COLONNES_REQUISES, MESSAGE_ANCIENNE_VERSION)
         return
     with current_app.open_resource("schema.sql") as fichier:
         db.executescript(fichier.read().decode("utf-8"))
-    for nom, email, mot_de_passe, role, solde_cp, solde_rtt in UTILISATEURS_INITIAUX:
-        db.execute(
-            "INSERT INTO utilisateurs"
-            " (nom, email, mot_de_passe_hash, role, solde_conges_payes, solde_rtt)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            (nom, email, generate_password_hash(mot_de_passe) if mot_de_passe else None,
-             role, solde_cp, solde_rtt),
-        )
     db.commit()

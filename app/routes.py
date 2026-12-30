@@ -10,12 +10,13 @@ from app.admin import (ROLES, creer_compte, email_valide, get_compte, lire_solde
                        lister_comptes, modifier_compte)
 from app.auth import (changer_mot_de_passe, connexion_requise, role_requis,
                       utilisateur_courant, verifier_identifiants)
-from app.db import get_db
+from app.db import dossier_uploads, entreprise_courante, get_db, utiliser_entreprise
 from app.demandes import (absences_entre, annuler, autres_absents, creer_demande, decider,
                           demandes_de, demandes_en_attente, decisions_depuis,
                           demandes_traitees, get_demande, horodatage, ids_nouvelles_demandes,
                           marquer_visite, salaries_actifs, soldes)
 from app.emails import EnvoiImpossible, envoyer_lien
+from app.plateforme import entreprise_active, entreprise_de_l_email
 from app.regles import TYPES, RegleViolee, formater_jours, jours_feries
 
 bp = Blueprint("routes", __name__)
@@ -54,6 +55,8 @@ def connexion():
             "connexion.html", email=email, erreur="E-mail ou mot de passe incorrect."
         ), 401
     session.clear()
+    # verifier_identifiants a choisi l'entreprise de l'adresse.
+    session["entreprise_id"] = entreprise_courante()
     session["utilisateur_id"] = utilisateur["id"]
     return redirect(url_for("routes." + utilisateur["role"]))
 
@@ -64,9 +67,17 @@ def deconnexion():
     return redirect(url_for("routes.connexion"))
 
 
-@bp.route("/activer/<jeton>", methods=["GET", "POST"])
-def activation(jeton):
-    """Page publique du lien d'activation."""
+@bp.route("/activer/<int:entreprise_id>/<jeton>", methods=["GET", "POST"])
+def activation(entreprise_id, jeton):
+    """Page publique du lien d'activation : le jeton n'est cherché que dans la base de
+    l'entreprise du lien."""
+    if not entreprise_active(entreprise_id):
+        # Même page que pour un jeton faux : on ne révèle pas quels numéros existent.
+        return render_template(
+            "activer.html", compte=None, entreprise_id=entreprise_id, jeton=jeton,
+            erreur=None, message_invalide=MESSAGE_LIEN_INVALIDE,
+        ), 400
+    utiliser_entreprise(entreprise_id)
     db = get_db()
     erreur = None
     if request.method == "POST":
@@ -81,8 +92,8 @@ def activation(jeton):
             return redirect(url_for("routes.connexion"))
     compte = compte_pour_jeton(db, jeton)
     return render_template(
-        "activer.html", compte=compte, jeton=jeton, erreur=erreur,
-        message_invalide=MESSAGE_LIEN_INVALIDE,
+        "activer.html", compte=compte, entreprise_id=entreprise_id, jeton=jeton,
+        erreur=erreur, message_invalide=MESSAGE_LIEN_INVALIDE,
     ), 400 if erreur or compte is None else 200
 
 
@@ -90,18 +101,20 @@ def activation(jeton):
 def mot_de_passe_oublie():
     if request.method == "GET":
         return render_template("mot_de_passe_oublie.html", message=None)
-    db = get_db()
     email = request.form.get("email", "").strip().lower()
     compte = None
-    if email_valide(email):
-        compte = db.execute(
+    # L'annuaire donne l'entreprise ; le compte est cherché dans sa base seulement.
+    entreprise_id = entreprise_de_l_email(email) if email_valide(email) else None
+    if entreprise_id is not None and entreprise_active(entreprise_id):
+        utiliser_entreprise(entreprise_id)
+        compte = get_db().execute(
             "SELECT * FROM utilisateurs WHERE email = ? AND actif = 1", (email,)
         ).fetchone()
     # La durée de la réponse diffère encore (envoi réel seulement si le compte existe) :
     # limite acceptée pour cette appli de démonstration.
     if compte is not None:
         try:
-            envoyer_lien(db, compte, invitation=False)
+            envoyer_lien(get_db(), compte, invitation=False)
         except EnvoiImpossible as erreur:
             current_app.logger.error("Mot de passe oublié : envoi impossible (%s)", erreur)
     return render_template("mot_de_passe_oublie.html", message=MESSAGE_OUBLI)
@@ -249,7 +262,7 @@ def nouvelle_demande():
     try:
         creer_demande(
             get_db(), utilisateur_courant()["id"], saisie["type"], debut, fin,
-            saisie["motif"], fichier, current_app.config["UPLOAD_FOLDER"],
+            saisie["motif"], fichier, dossier_uploads(),
             current_app.config.get("AUJOURD_HUI") or date.today(),
             debut_apres_midi=saisie["debut_apres_midi"], fin_matin=saisie["fin_matin"],
         )
@@ -519,6 +532,6 @@ def justificatif(id):
     if utilisateur["role"] != "manager" and utilisateur["id"] != demande["utilisateur_id"]:
         abort(403)
     return send_from_directory(
-        current_app.config["UPLOAD_FOLDER"], demande["justificatif_chemin"],
+        dossier_uploads(), demande["justificatif_chemin"],
         download_name=demande["justificatif_nom"],
     )

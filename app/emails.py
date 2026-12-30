@@ -7,6 +7,7 @@ from flask import current_app, url_for
 
 from app.activation import (VALIDITE_INVITATION, VALIDITE_REINITIALISATION, annuler_lien,
                             generer_lien_activation)
+from app.db import entreprise_courante
 
 DELAI_SMTP = 15  # secondes
 
@@ -96,7 +97,8 @@ def envoyer_lien(db, compte, invitation: bool) -> None:
     duree = VALIDITE_INVITATION if invitation else VALIDITE_REINITIALISATION
     jeton = generer_lien_activation(db, compte["id"], duree=duree)
     sujet, corps = modele
-    lien = lien_absolu("routes.activation", jeton=jeton)
+    # Le numéro d'entreprise dans le lien dit dans quelle base chercher le jeton.
+    lien = lien_absolu("routes.activation", entreprise_id=entreprise_courante(), jeton=jeton)
     try:
         envoyer_email(compte["email"], sujet, corps.format(nom=compte["nom"], lien=lien))
     except EnvoiImpossible:
