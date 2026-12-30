@@ -175,3 +175,10 @@ def test_colonnes_requises_couvrent_tout_le_schema(app):
         for table, requises in COLONNES_REQUISES.items():
             colonnes = {c["name"] for c in db.execute(f"PRAGMA table_info({table})")}
             assert set(requises) == colonnes
+
+
+def test_les_pages_chargent_le_bouton_oeil_des_mots_de_passe(client):
+    """Le script qui ajoute l'œil « afficher le mot de passe » est chargé partout."""
+    for url in ("/connexion", "/inscription", "/mot-de-passe-oublie"):
+        assert "mot-de-passe.js" in client.get(url).get_data(as_text=True)
+    assert client.get("/static/mot-de-passe.js").status_code == 200

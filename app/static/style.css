@@ -218,6 +218,21 @@ label { display: grid; gap: 0.2rem; font-weight: 600; font-size: 0.85rem; color:
 .champ-icone .saisie:focus-within { border-bottom-color: var(--turquoise); color: var(--turquoise); }
 .champ-icone input { border-bottom: none; font-size: 1rem; }
 
+/* Bouton « œil » ajouté par mot-de-passe.js */
+button.oeil {
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0.3rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--encre-douce);
+  cursor: pointer;
+}
+button.oeil:hover { background: rgba(13, 35, 64, 0.08); color: var(--marine); }
+button.oeil[aria-pressed="true"] { color: var(--turquoise); }
+
 /* ---------- Mon compte ---------- */
 
 .page-compte { max-width: 32rem; }
