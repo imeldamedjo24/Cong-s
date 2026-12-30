@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block titre %}Gestion des comptes{% endblock %}
 {% block contenu %}
-<h1>Gestion des comptes</h1>
+<div class="titre-page">
+  <h1>Gestion des comptes</h1>
+  <a href="{{ url_for('routes.parametres') }}">Paramètres</a>
+</div>
 {% if erreur %}
   <p class="erreur">{{ erreur }}</p>
 {% endif %}

@@ -16,7 +16,7 @@ from datetime import date
 import pytest
 from werkzeug.security import generate_password_hash
 
-from app.db import UTILISATEURS_INITIAUX, dossier_uploads, get_db
+from app.db import UTILISATEURS_INITIAUX, dossier_entreprise, dossier_uploads, get_db
 from app.demandes import creer_demande, decider
 from app.plateforme import creer_entreprise, get_plateforme, inscrire_email
 from app.regles import TYPES
@@ -110,6 +110,10 @@ class Entreprise:
     a_activer: str   # e-mail du compte n° 5, sans mot de passe
     seul: int        # numéro (compte et demande) qui n'existe que chez elle
 
+    @property
+    def logo(self):
+        return b"\x89PNG\r\n\x1a\n" + self.marque.encode()
+
     def octets(self, numero):
         return f"%PDF-1.4 {self.marque} {numero}".encode()
 
@@ -156,6 +160,17 @@ def _remplir(app, ent):
         db.commit()
 
 
+def _regler(app, ent):
+    """Un logo et deux fermetures (n° 1 et n° « seul »), hors des mois des demandes."""
+    with dans_entreprise(app, ent.id) as db:
+        for numero, jour in ((1, 9), (ent.seul, 10)):
+            db.execute("INSERT INTO fermetures (id, date, libelle) VALUES (?, ?, ?)",
+                       (numero, f"2027-08-{jour:02d}", f"Pont {ent.marque}"))
+        db.commit()
+        with open(os.path.join(dossier_entreprise(ent.id), "logo.png"), "wb") as fichier:
+            fichier.write(ent.logo)
+
+
 @pytest.fixture
 def entreprises(app):
     app.config["AUJOURD_HUI"] = AUJOURD_HUI
@@ -166,6 +181,7 @@ def entreprises(app):
                  "admin": ("sophie@conges.local", "sophie2026")})
     with dans_entreprise(app, 1) as db:
         db.execute("UPDATE utilisateurs SET nom = nom || ' SecretA'")
+        db.execute("UPDATE parametres SET nom = 'Entreprise SecretA'")
         db.commit()
     with app.app_context():
         b_id = creer_entreprise("Entreprise SecretB")
@@ -183,6 +199,7 @@ def entreprises(app):
                    comptes=par_role)
     for ent in (a, b):
         _remplir(app, ent)
+        _regler(app, ent)
     return {"A": a, "B": b}
 
 
@@ -205,12 +222,17 @@ def photo(app, ent):
     with dans_entreprise(app, ent.id) as db:
         lignes = {
             table: [tuple(ligne) for ligne in db.execute(f"SELECT * FROM {table} ORDER BY id")]
-            for table in ("utilisateurs", "demandes")
+            for table in ("utilisateurs", "demandes", "parametres", "fermetures")
         }
         fichiers = {}
         for nom in sorted(os.listdir(dossier_uploads())):
             with open(os.path.join(dossier_uploads(), nom), "rb") as fichier:
                 fichiers[nom] = fichier.read()
+        dossier = dossier_entreprise(ent.id)
+        for nom in ("logo.png", "logo.jpg"):
+            if os.path.exists(os.path.join(dossier, nom)):
+                with open(os.path.join(dossier, nom), "rb") as fichier:
+                    fichiers[nom] = fichier.read()
         annuaire = [tuple(ligne) for ligne in get_plateforme().execute(
             "SELECT * FROM annuaire WHERE entreprise_id = ? ORDER BY email", (ent.id,))]
     return lignes, fichiers, annuaire
@@ -222,7 +244,8 @@ def ligne(app, ent, table, numero):
 
 
 def verifier_sans_fuite(reponse, autre):
-    texte = (str(reponse.headers) + reponse.get_data(as_text=True)).lower()
+    # Décodage tolérant : /logo renvoie une image, qui est vérifiée elle aussi.
+    texte = (str(reponse.headers) + reponse.get_data().decode("utf-8", "replace")).lower()
     for secret in autre.secrets:
         assert secret not in texte, f"fuite de {secret!r} sur {reponse.request.path}"
 
@@ -247,12 +270,20 @@ def toutes_les_requetes(ent, autre, role):
         ("get", CALENDRIER, None, statut(403, 200, 403)),
         ("get", "/admin", None, statut(403, 403, 200)),
         ("get", "/compte", None, 200),
+        ("get", "/logo", None, 200),
+        ("get", "/admin/parametres", None, statut(403, 403, 200)),
+        ("post", "/admin/parametres",
+         {"nom": f"Nouveau nom {ent.marque}", "solde_conges_payes": "12",
+          "solde_rtt": "3", "zone": "alsace_moselle"}, statut(403, 403, 302)),
+        ("post", "/admin/parametres/logo/supprimer", None, statut(403, 403, 302)),
     ]
     for numero in (1, autre.seul):
         ici = numero == 1  # sinon le numéro n'existe pas chez soi
         requetes += [
             ("get", f"/justificatifs/{numero}", None,
              statut(200, 200, 403) if ici else 404),
+            ("post", f"/admin/parametres/fermetures/{numero}/supprimer", None,
+             statut(403, 403, 302 if ici else 404)),
             ("get", f"/admin/comptes/{numero}", None,
              statut(403, 403, 200 if ici else 404)),
             ("post", f"/admin/comptes/{numero}", formulaire_compte(ent),
@@ -266,6 +297,10 @@ def toutes_les_requetes(ent, autre, role):
             ("post", f"/demandes/{numero}/annuler", None, statut(302, 403, 403)),
         ]
     requetes += [
+        # Après les suppressions : le nouveau numéro ne doit pas tomber sur « autre.seul ».
+        ("post", "/admin/parametres/fermetures",
+         {"date": "2027-08-11", "libelle": f"Autre pont {ent.marque}"},
+         statut(403, 403, 302)),
         ("post", "/salarie/demandes",
          {"type": "rtt", "date_debut": "2027-04-05", "date_fin": "2027-04-05",
           "motif": f"Nouveau {ent.marque}"}, statut(302, 403, 403)),
@@ -375,6 +410,17 @@ def test_justificatif_1_est_celui_de_son_entreprise(app, camps, role):
     assert reponse.status_code == 200
     assert reponse.data == ent.octets(1)
     assert f"preuve1-{ent.marque}.pdf" in reponse.headers["Content-Disposition"]
+
+
+def test_logo_de_son_entreprise_seulement(app, camps):
+    """L'admin de B ne peut pas obtenir le logo de A (et inversement)."""
+    ent, autre = camps
+    client = client_de(app, ent, "admin")
+    for url in ("/logo", f"/logo?entreprise_id={autre.id}"):
+        reponse = client.get(url)
+        assert reponse.data == ent.logo
+        reponse.close()
+    assert client.get(f"/logo/{autre.id}").status_code == 404
 
 
 def test_fichiers_ranges_dans_le_dossier_de_leur_entreprise(app, tmp_path, camps):

@@ -29,3 +29,18 @@ CREATE TABLE demandes (
     cree_le TEXT NOT NULL,
     decide_le TEXT
 );
+
+-- Une seule ligne, créée avec l'entreprise.
+CREATE TABLE parametres (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    nom TEXT NOT NULL,                 -- nom affiché dans l'en-tête
+    solde_conges_payes REAL NOT NULL DEFAULT 25,
+    solde_rtt REAL NOT NULL DEFAULT 10,
+    zone TEXT NOT NULL DEFAULT 'metropole' CHECK (zone IN ('metropole', 'alsace_moselle'))
+);
+
+CREATE TABLE fermetures (
+    id INTEGER PRIMARY KEY,
+    date TEXT NOT NULL UNIQUE,
+    libelle TEXT NOT NULL
+);

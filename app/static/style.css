@@ -83,6 +83,9 @@ a:hover { color: var(--turquoise); }
   text-decoration: none;
 }
 .marque:hover { color: #fff; }
+.marque { min-width: 0; }
+.marque span { overflow-wrap: anywhere; }
+.logo-entreprise { max-height: 32px; max-width: 8rem; }
 
 .compte { display: flex; align-items: center; gap: 1rem; }
 .compte a { color: #fff; }
@@ -352,6 +355,14 @@ label { display: grid; gap: 0.2rem; font-weight: 600; font-size: 0.85rem; color:
 .statut-actif { background: #d9f3e8; color: #0b5c40; }
 .statut-desactive { background: #e6e9ef; color: #4f5868; }
 .statut-a_activer { background: #e9e3ff; color: #43309c; }
+
+/* ---------- Paramètres ---------- */
+
+.apercu-logo { max-height: 4rem; max-width: 100%; }
+.fermetures { list-style: none; margin: 0 0 1.5rem; padding: 0; display: grid; gap: 0.5rem; }
+.fermetures li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; overflow-wrap: anywhere; }
+.fermetures button { padding: 0.35rem 0.9rem; font-size: 0.88rem; }
+.panneau > form + form { margin-top: 1.5rem; }
 
 /* ---------- Calendrier de l'équipe ---------- */
 

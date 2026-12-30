@@ -3,7 +3,7 @@ import os
 from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from app import db, plateforme, routes
+from app import db, parametres, plateforme, routes
 from app.auth import utilisateur_courant
 
 # Limite large : les fichiers de 5 à 16 Mo arrivent jusqu'au message « dépasse 5 Mo ».
@@ -21,6 +21,17 @@ def _verifier_url_publique(app):
         app.logger.warning(
             "URL_PUBLIQUE n'est pas définie : les liens envoyés par e-mail suivront "
             "l'adresse de la requête. Définissez-la pour une appli en ligne.")
+
+
+def _contexte_entete():
+    """Pour chaque page : l'utilisateur connecté, le nom et le logo de son entreprise."""
+    utilisateur = utilisateur_courant()
+    entreprise = None
+    if utilisateur is not None:
+        dossier = db.dossier_entreprise(db.entreprise_courante())
+        entreprise = {"nom": parametres.get_parametres(db.get_db())["nom"],
+                      "logo": parametres.trouver_logo(dossier) is not None}
+    return {"utilisateur": utilisateur, "entreprise": entreprise}
 
 
 def create_app(config=None):
@@ -61,7 +72,7 @@ def create_app(config=None):
     app.teardown_appcontext(db.close_db)
     app.teardown_appcontext(plateforme.close_plateforme)
     app.register_blueprint(routes.bp)
-    app.context_processor(lambda: {"utilisateur": utilisateur_courant()})
+    app.context_processor(_contexte_entete)
 
     with app.app_context():
         plateforme.init_plateforme()

@@ -138,6 +138,8 @@ def creer_entreprise(nom: str) -> int:
         sqlite3.connect(base.chemin_base(entreprise_id)).close()  # seul endroit qui crée la base
         base.utiliser_entreprise(entreprise_id)
         base.init_db()
+        with base.get_db() as db:  # les autres paramètres ont des valeurs par défaut
+            db.execute("INSERT INTO parametres (id, nom) VALUES (1, ?)", (nom,))
     except Exception:
         supprimer_entreprise(entreprise_id)
         raise
@@ -149,6 +151,8 @@ def supprimer_entreprise(entreprise_id: int) -> None:
 
     Sans ligne pour ce numéro, rien n'est touché : un dossier resté là n'est pas à nous."""
     base.close_db()
+    if g.get("entreprise_id") == entreprise_id:  # get_db() ne doit plus la viser
+        g.pop("entreprise_id")
     with get_plateforme() as plateforme:
         plateforme.execute("DELETE FROM annuaire WHERE entreprise_id = ?", (entreprise_id,))
         existait = plateforme.execute(

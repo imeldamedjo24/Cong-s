@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block titre %}Paramètres{% endblock %}
+{% block contenu %}
+<div class="titre-page">
+  <h1>Paramètres</h1>
+  <a href="{{ url_for('routes.admin') }}">Retour aux comptes</a>
+</div>
+{% if erreur %}
+  <p class="erreur">{{ erreur }}</p>
+{% endif %}
+
+<section class="panneau">
+  <form method="post" action="{{ url_for('routes.enregistrer_les_parametres') }}" class="formulaire-demande">
+    <label>Nom de l'entreprise <input type="text" name="nom" value="{{ saisie['nom'] }}" maxlength="100" required></label>
+    <div class="ligne-champs">
+      <label>Solde congés payés par défaut <input type="text" inputmode="decimal" name="solde_conges_payes" value="{{ saisie['solde_conges_payes'] }}" required></label>
+      <label>Solde RTT par défaut <input type="text" inputmode="decimal" name="solde_rtt" value="{{ saisie['solde_rtt'] }}" required></label>
+      <label>Jours fériés
+        <select name="zone">
+          {% for code, libelle in zones.items() %}
+          <option value="{{ code }}"{% if saisie['zone'] == code %} selected{% endif %}>{{ libelle }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <button type="submit">Enregistrer</button>
+  </form>
+</section>
+
+<h2>Logo</h2>
+<section class="panneau">
+  {% if entreprise['logo'] %}
+    <p><img class="apercu-logo" src="{{ url_for('routes.logo') }}" alt="Logo actuel"></p>
+    <form method="post" action="{{ url_for('routes.retirer_le_logo') }}">
+      <button type="submit" class="discret">Supprimer le logo</button>
+    </form>
+  {% endif %}
+  <form method="post" action="{{ url_for('routes.changer_le_logo') }}" enctype="multipart/form-data" class="formulaire-demande">
+    <label>Image (PNG ou JPG, 1 Mo maximum)
+      <input type="file" name="logo" accept=".png,.jpg,.jpeg" required>
+    </label>
+    <button type="submit">Envoyer le logo</button>
+  </form>
+</section>
+
+<h2>Jours de fermeture</h2>
+<section class="panneau">
+  {% if fermetures %}
+  <ul class="fermetures">
+    {% for f in fermetures %}
+    <li>
+      <span>{{ f['date']|date_fr }} — {{ f['libelle'] }}</span>
+      <form method="post" action="{{ url_for('routes.retirer_une_fermeture', id=f['id']) }}">
+        <button type="submit" class="discret" aria-label="Supprimer la fermeture du {{ f['date']|date_fr }}">Supprimer</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Aucun jour de fermeture.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('routes.nouvelle_fermeture') }}" class="formulaire-demande">
+    <div class="ligne-champs">
+      <label>Date <input type="date" name="date" value="{{ fermeture['date'] }}" required></label>
+      <label>Libellé <input type="text" name="libelle" value="{{ fermeture['libelle'] }}" maxlength="100" required></label>
+    </div>
+    <button type="submit">Ajouter</button>
+  </form>
+</section>
+{% endblock %}

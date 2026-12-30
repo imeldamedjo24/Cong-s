@@ -12,7 +12,12 @@
 <body>
   <header class="entete">
     <a class="marque" href="{{ url_for('routes.' ~ utilisateur['role']) if utilisateur else url_for('routes.accueil') }}">
-      Congés
+      {% if entreprise %}
+        {% if entreprise['logo'] %}<img class="logo-entreprise" src="{{ url_for('routes.logo') }}" alt="">{% endif %}
+        <span>{{ entreprise['nom'] }}</span>
+      {% else %}
+        Congés
+      {% endif %}
     </a>
     {% if utilisateur %}
       <div class="compte">

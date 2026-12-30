@@ -6,7 +6,7 @@ import pytest
 from app.db import UTILISATEURS_INITIAUX
 from app.emails import EnvoiImpossible
 from app.plateforme import get_entreprise, get_plateforme, supprimer_entreprise
-from tests.conftest import dans_entreprise, emails, lien_recu
+from tests.conftest import connecter, dans_entreprise, emails, lien_recu
 
 SAISIE = {"entreprise": "Boulangerie Martin", "nom": "Paul Martin",
           "email": "paul@martin.example"}
@@ -177,3 +177,27 @@ def test_echec_d_envoi_garde_l_espace(app, client, tmp_path, monkeypatch):
     assert etat(app, tmp_path)[2]["paul@martin.example"] == 2
     client.post("/mot-de-passe-oublie", data={"email": "paul@martin.example"})
     assert "/activer/2/" in lien_recu(app, "paul@martin.example")
+
+
+def test_espaces_du_nom_d_entreprise_reduits(app, client):
+    assert inscrire(client, entreprise=" Boulangerie \t\n  Martin ").status_code == 200
+    with app.app_context():
+        assert get_entreprise(2)["nom"] == "Boulangerie Martin"
+
+
+def test_nom_d_entreprise_echappe_sur_la_confirmation(client):
+    page = inscrire(client, entreprise="<script>alert(1)</script>").get_data(as_text=True)
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+    assert "<script>" not in page
+
+
+def test_inscription_en_etant_connecte_a_la_demo(app, client):
+    connecter(client, "Sophie")
+    assert inscrire(client).status_code == 200
+    with client.session_transaction() as session:
+        assert session["entreprise_id"] == 1
+    with dans_entreprise(app, 2) as db:
+        comptes = [(c["email"], c["role"]) for c in db.execute("SELECT * FROM utilisateurs")]
+    assert comptes == [("paul@martin.example", "admin")]
+    with dans_entreprise(app) as db:
+        assert db.execute("SELECT COUNT(*) FROM utilisateurs").fetchone()[0] == 8

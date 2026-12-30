@@ -34,6 +34,10 @@ TYPES = {
 }
 
 
+# Zones de jours fériés proposées à l'administrateur.
+ZONES = {"metropole": "France métropolitaine", "alsace_moselle": "Alsace-Moselle"}
+
+
 class RegleViolee(Exception):
     """Une règle métier n'est pas respectée ; le message est destiné à l'utilisateur."""
 
@@ -54,24 +58,30 @@ def paques(annee: int) -> date:
 
 
 @lru_cache
-def jours_feries(annee: int) -> frozenset[date]:
-    """Les 11 jours fériés de France métropolitaine pour une année."""
+def jours_feries(annee: int, zone: str = "metropole") -> frozenset[date]:
+    """Les jours fériés d'une année : 11 en métropole, 13 en Alsace-Moselle."""
     fixes = [(1, 1), (5, 1), (5, 8), (7, 14), (8, 15), (11, 1), (11, 11), (12, 25)]
     # Lundi de Pâques, Ascension et lundi de Pentecôte suivent la date de Pâques.
-    mobiles = [paques(annee) + timedelta(days=ecart) for ecart in (1, 39, 50)]
+    ecarts = [1, 39, 50]
+    if zone == "alsace_moselle":
+        fixes.append((12, 26))
+        ecarts.append(-2)  # Vendredi saint
+    mobiles = [paques(annee) + timedelta(days=ecart) for ecart in ecarts]
     return frozenset([date(annee, mois, jour) for mois, jour in fixes] + mobiles)
 
 
-def est_ouvre(jour: date) -> bool:
-    """Vrai du lundi au vendredi, hors jours fériés."""
-    return jour.weekday() < 5 and jour not in jours_feries(jour.year)
+def est_ouvre(jour: date, non_travailles: frozenset[date] = frozenset()) -> bool:
+    """Vrai du lundi au vendredi, hors jours fériés et jours non travaillés donnés."""
+    return (jour.weekday() < 5 and jour not in jours_feries(jour.year)
+            and jour not in non_travailles)
 
 
-def jours_ouvres(debut: date, fin: date) -> int:
+def jours_ouvres(debut: date, fin: date,
+                 non_travailles: frozenset[date] = frozenset()) -> int:
     """Nombre de jours ouvrés entre debut et fin, bornes incluses."""
     return sum(
         1 for i in range((fin - debut).days + 1)
-        if est_ouvre(debut + timedelta(days=i))
+        if est_ouvre(debut + timedelta(days=i), non_travailles)
     )
 
 
@@ -82,22 +92,23 @@ def formater_jours(nombre: float) -> str:
 
 
 def verifier_dates(type_: str, debut: date, fin: date, aujourd_hui: date,
-                   debut_apres_midi: bool = False, fin_matin: bool = False) -> float:
+                   debut_apres_midi: bool = False, fin_matin: bool = False,
+                   non_travailles: frozenset[date] = frozenset()) -> float:
     """Valide la période et renvoie sa durée en jours (par pas de 0,5)."""
     if type_ not in TYPES:
         raise RegleViolee("Type de congé inconnu.")
     if fin < debut:
         raise RegleViolee("La date de fin doit être postérieure ou égale à la date de début.")
-    nombre = float(jours_ouvres(debut, fin))
+    nombre = float(jours_ouvres(debut, fin, non_travailles))
     if nombre == 0:
         raise RegleViolee("La période choisie ne contient aucun jour ouvré.")
     if debut == fin and debut_apres_midi and fin_matin:
         raise RegleViolee("Pour une seule journée, cochez au plus une demi-journée.")
     if debut < aujourd_hui and not TYPES[type_]["passe_autorise"]:
         raise RegleViolee("Les congés payés et RTT ne peuvent pas commencer dans le passé.")
-    if debut_apres_midi and est_ouvre(debut):
+    if debut_apres_midi and est_ouvre(debut, non_travailles):
         nombre -= 0.5
-    if fin_matin and est_ouvre(fin):
+    if fin_matin and est_ouvre(fin, non_travailles):
         nombre -= 0.5
     return nombre
 

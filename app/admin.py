@@ -31,6 +31,14 @@ def lire_solde(texte: str) -> float:
         raise RegleViolee(MESSAGE_SOLDES) from None
 
 
+def verifier_solde(solde: float) -> None:
+    """Un nombre positif, par demi-journées, sous le plafond ; lève RegleViolee."""
+    if not (math.isfinite(solde) and solde >= 0 and solde * 2 % 1 == 0):
+        raise RegleViolee(MESSAGE_SOLDES)
+    if solde > SOLDE_MAXIMUM:
+        raise RegleViolee(MESSAGE_PLAFOND)
+
+
 def lister_comptes(db):
     return db.execute("SELECT * FROM utilisateurs ORDER BY nom COLLATE NOCASE, id").fetchall()
 
@@ -61,11 +69,8 @@ def _verifier(db, compte_id, nom, email, role, solde_cp, solde_rtt):
         raise RegleViolee(MESSAGE_EMAIL_PRIS)
     if role not in ROLES:
         raise RegleViolee("Rôle inconnu.")
-    for solde in (solde_cp, solde_rtt):
-        if not (math.isfinite(solde) and solde >= 0 and solde * 2 % 1 == 0):
-            raise RegleViolee(MESSAGE_SOLDES)
-        if solde > SOLDE_MAXIMUM:
-            raise RegleViolee(MESSAGE_PLAFOND)
+    verifier_solde(solde_cp)
+    verifier_solde(solde_rtt)
     return nom, email
 
 

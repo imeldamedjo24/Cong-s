@@ -4,8 +4,9 @@ import unicodedata
 from datetime import date, datetime
 
 from app.justificatifs import enregistrer
+from app.parametres import get_parametres, lister_fermetures
 from app.regles import (TYPES, RegleViolee, chevauche, est_ouvre, formater_jours,
-                        verifier_dates)
+                        jours_feries, verifier_dates)
 
 
 def horodatage():
@@ -46,13 +47,23 @@ def soldes(db, utilisateur_id):
     }
 
 
+def jours_non_travailles(db, debut: date, fin: date) -> frozenset[date]:
+    """Jours fériés de la zone de l'entreprise (années de la période) et ses fermetures."""
+    zone = get_parametres(db)["zone"]
+    feries = {jour for annee in range(debut.year, fin.year + 1)
+              for jour in jours_feries(annee, zone)}
+    return frozenset(feries.union(date.fromisoformat(f["date"]) for f in lister_fermetures(db)))
+
+
 def creer_demande(db, utilisateur_id, type_, debut, fin, motif, fichier,
                   dossier_uploads, aujourd_hui, debut_apres_midi: bool = False,
                   fin_matin: bool = False):
-    nb_jours = verifier_dates(type_, debut, fin, aujourd_hui, debut_apres_midi, fin_matin)
+    non_travailles = jours_non_travailles(db, debut, fin)
+    nb_jours = verifier_dates(type_, debut, fin, aujourd_hui, debut_apres_midi, fin_matin,
+                              non_travailles)
     # Une case cochée sur un jour non ouvré ne retire rien : on ne l'enregistre pas.
-    debut_apres_midi = debut_apres_midi and est_ouvre(debut)
-    fin_matin = fin_matin and est_ouvre(fin)
+    debut_apres_midi = debut_apres_midi and est_ouvre(debut, non_travailles)
+    fin_matin = fin_matin and est_ouvre(fin, non_travailles)
 
     existantes = db.execute(
         "SELECT date_debut, date_fin FROM demandes "

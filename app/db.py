@@ -47,6 +47,8 @@ COLONNES_REQUISES = {
         "debut_apres_midi", "fin_matin", "motif", "statut", "commentaire",
         "justificatif_chemin", "justificatif_nom", "cree_le", "decide_le",
     ],
+    "parametres": ["id", "nom", "solde_conges_payes", "solde_rtt", "zone"],
+    "fermetures": ["id", "date", "libelle"],
 }
 
 

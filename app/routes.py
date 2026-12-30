@@ -11,15 +11,20 @@ from app.admin import (ROLES, creer_compte, email_valide, get_compte, lire_solde
                        verifier_identite)
 from app.auth import (changer_mot_de_passe, connexion_requise, role_requis,
                       utilisateur_courant, verifier_identifiants)
-from app.db import dossier_uploads, entreprise_courante, get_db, utiliser_entreprise
+from app.db import (dossier_entreprise, dossier_uploads, entreprise_courante, get_db,
+                    utiliser_entreprise)
 from app.demandes import (absences_entre, annuler, autres_absents, creer_demande, decider,
                           demandes_de, demandes_en_attente, decisions_depuis,
                           demandes_traitees, get_demande, horodatage, ids_nouvelles_demandes,
                           marquer_visite, salaries_actifs, soldes)
 from app.emails import EnvoiImpossible, envoyer_lien
+from app.parametres import (MESSAGE_LOGO_TROP_GROS, ajouter_fermeture, enregistrer_logo,
+                            enregistrer_parametres, get_parametres, lister_fermetures,
+                            supprimer_fermeture, supprimer_logo, trouver_logo,
+                            verifier_nom_entreprise)
 from app.plateforme import (creer_entreprise, entreprise_active, entreprise_de_l_email,
                             inscrire_email, supprimer_entreprise)
-from app.regles import TYPES, RegleViolee, formater_jours, jours_feries
+from app.regles import TYPES, ZONES, RegleViolee, formater_jours, jours_feries
 
 bp = Blueprint("routes", __name__)
 
@@ -29,7 +34,6 @@ MESSAGE_OUBLI = ("Si un compte actif correspond à cette adresse, "
 MESSAGE_ECHEC_ENVOI = ("L'e-mail n'a pas pu être envoyé à {}. Vérifiez la configuration de "
                        "l'envoi des e-mails, puis réessayez.")
 
-NOM_ENTREPRISE_MAXIMUM = 100
 MESSAGE_DEJA_INSCRIT = ("Cet e-mail est déjà utilisé. Connectez-vous ou utilisez "
                         "« Mot de passe oublié ? ».")
 MESSAGE_ESPACE_CREE = ("Votre espace « {} » est créé. Un e-mail vient d'être envoyé à {} "
@@ -154,12 +158,7 @@ def inscription():
     if request.method == "GET":
         return render_template("inscription.html", saisie=saisie)
     try:
-        entreprise = saisie["entreprise"].strip()
-        if not entreprise:
-            raise RegleViolee("Le nom de l'entreprise est obligatoire.")
-        if len(entreprise) > NOM_ENTREPRISE_MAXIMUM:
-            raise RegleViolee("Le nom de l'entreprise ne doit pas dépasser "
-                              f"{NOM_ENTREPRISE_MAXIMUM} caractères.")
+        entreprise = verifier_nom_entreprise(saisie["entreprise"])
         nom, email = verifier_identite(saisie["nom"], saisie["email"])
         # Vérifié avant de créer quoi que ce soit.
         if entreprise_de_l_email(email) is not None:
@@ -217,6 +216,9 @@ def page_introuvable(_erreur):
 
 @bp.app_errorhandler(413)
 def requete_trop_grosse(_erreur):
+    if request.endpoint == "routes.changer_le_logo":
+        flash(MESSAGE_LOGO_TROP_GROS, "erreur")
+        return redirect(url_for("routes.parametres"))
     flash("Le fichier dépasse 5 Mo.", "erreur")
     return redirect(url_for("routes.salarie"))
 
@@ -237,6 +239,12 @@ def periode(demande):
 
 
 bp.add_app_template_filter(formater_jours, "jours")
+
+
+@bp.app_template_filter("date_fr")
+def date_fr(texte):
+    """« 07/05/2027 » à partir d'une date ISO."""
+    return date.fromisoformat(texte).strftime("%d/%m/%Y")
 
 
 @bp.app_template_filter("demi_journees")
@@ -389,17 +397,22 @@ def _lien_mois(jour):
     return None
 
 
-def _case(jour, absence):
-    """Classes CSS et texte au survol d'une case du calendrier."""
-    ferie = jour in jours_feries(jour.year)
+def _case(jour, absence, zone, fermetures):
+    """Classes CSS et texte au survol d'une case du calendrier.
+
+    `fermetures` associe la date ISO de chaque jour de fermeture à son libellé."""
+    if jour in jours_feries(jour.year, zone):
+        titre = "Jour férié"
+    else:
+        titre = fermetures.get(jour.isoformat())
     classes = []
     if jour.weekday() >= 5:
         classes.append("weekend")
-    if ferie:
+    if titre:
         classes.append("ferie")
     # Les jours non ouvrés d'un congé restent grisés.
     if classes or absence is None:
-        return {"classes": " ".join(classes), "titre": "Jour férié" if ferie else None}
+        return {"classes": " ".join(classes), "titre": titre}
 
     classes = ["absence", "type-" + absence["type"]]
     attente = absence["statut"] == "en_attente"
@@ -423,6 +436,8 @@ def calendrier():
     nb_jours = monthrange(premier.year, premier.month)[1]
     jours = [premier.replace(day=n) for n in range(1, nb_jours + 1)]
     absences = absences_entre(db, jours[0], jours[-1])
+    zone = get_parametres(db)["zone"]
+    fermetures = {f["date"]: f["libelle"] for f in lister_fermetures(db)}
 
     lignes = []
     for salarie_ in salaries_actifs(db):
@@ -432,7 +447,7 @@ def calendrier():
             absence = next(
                 (a for a in siennes
                  if a["date_debut"] <= jour.isoformat() <= a["date_fin"]), None)
-            cases.append(_case(jour, absence))
+            cases.append(_case(jour, absence, zone, fermetures))
         lignes.append({"nom": salarie_["nom"], "cases": cases})
 
     precedent = None
@@ -467,13 +482,26 @@ def decider_demande(id):
     return redirect(url_for("routes.manager"))
 
 
+def _nombre(solde: float) -> str:
+    """Un solde tel qu'on le saisit : « 25 » ou « 12,5 »."""
+    return formater_jours(solde).removesuffix(" j")
+
+
+def _saisie_nouveau_compte():
+    """Le formulaire de création, prérempli avec les soldes par défaut de l'entreprise."""
+    defauts = get_parametres(get_db())
+    return {"role": "salarie",
+            "solde_conges_payes": _nombre(defauts["solde_conges_payes"]),
+            "solde_rtt": _nombre(defauts["solde_rtt"])}
+
+
 def _page_admin(statut=200, erreur=None, saisie=None):
     return render_template(
         "admin.html",
         comptes=lister_comptes(get_db()),
         roles=ROLES,
         erreur=erreur,
-        saisie=saisie or {"role": "salarie", "solde_conges_payes": "25", "solde_rtt": "10"},
+        saisie=saisie or _saisie_nouveau_compte(),
     ), statut
 
 
@@ -504,7 +532,7 @@ def _saisie_depuis(compte):
     """Le formulaire de modification prérempli avec les valeurs en base."""
     saisie = dict(compte)
     for champ in ("solde_conges_payes", "solde_rtt"):
-        saisie[champ] = formater_jours(compte[champ]).removesuffix(" j")
+        saisie[champ] = _nombre(compte[champ])
         saisie[champ + "_initial"] = saisie[champ]
     return saisie
 
@@ -583,6 +611,94 @@ def envoyer_lien_compte(id):
         message = "Lien de réinitialisation envoyé à {}."
     _envoyer_lien_au_compte(compte, message)
     return redirect(url_for("routes.modifier_un_compte", id=id))
+
+
+def _page_parametres(statut=200, erreur=None, saisie=None, fermeture=None):
+    db = get_db()
+    if saisie is None:
+        saisie = dict(get_parametres(db))
+        for champ in ("solde_conges_payes", "solde_rtt"):
+            saisie[champ] = _nombre(saisie[champ])
+    return render_template(
+        "parametres.html", zones=ZONES, saisie=saisie, erreur=erreur,
+        fermetures=lister_fermetures(db), fermeture=fermeture or {},
+    ), statut
+
+
+def _parametres_enregistres():
+    flash("Paramètres enregistrés.", "succes")
+    return redirect(url_for("routes.parametres"))
+
+
+@bp.route("/admin/parametres")
+@role_requis("admin")
+def parametres():
+    return _page_parametres()
+
+
+@bp.route("/admin/parametres", methods=["POST"])
+@role_requis("admin")
+def enregistrer_les_parametres():
+    champs = ("nom", "solde_conges_payes", "solde_rtt", "zone")
+    saisie = {champ: request.form.get(champ, "") for champ in champs}
+    try:
+        enregistrer_parametres(
+            get_db(), saisie["nom"], lire_solde(saisie["solde_conges_payes"]),
+            lire_solde(saisie["solde_rtt"]), saisie["zone"])
+    except RegleViolee as erreur:
+        return _page_parametres(400, str(erreur), saisie=saisie)
+    return _parametres_enregistres()
+
+
+@bp.route("/admin/parametres/logo", methods=["POST"])
+@role_requis("admin")
+def changer_le_logo():
+    envoye = request.files.get("logo")
+    nom, contenu = (envoye.filename, envoye.read()) if envoye else ("", b"")
+    try:
+        enregistrer_logo(dossier_entreprise(entreprise_courante()), nom, contenu)
+    except RegleViolee as erreur:
+        return _page_parametres(400, str(erreur))
+    return _parametres_enregistres()
+
+
+@bp.route("/admin/parametres/logo/supprimer", methods=["POST"])
+@role_requis("admin")
+def retirer_le_logo():
+    supprimer_logo(dossier_entreprise(entreprise_courante()))
+    return _parametres_enregistres()
+
+
+@bp.route("/admin/parametres/fermetures", methods=["POST"])
+@role_requis("admin")
+def nouvelle_fermeture():
+    saisie = {champ: request.form.get(champ, "") for champ in ("date", "libelle")}
+    try:
+        ajouter_fermeture(get_db(), saisie["date"], saisie["libelle"])
+    except RegleViolee as erreur:
+        return _page_parametres(400, str(erreur), fermeture=saisie)
+    return _parametres_enregistres()
+
+
+@bp.route("/admin/parametres/fermetures/<id:id>/supprimer", methods=["POST"])
+@role_requis("admin")
+def retirer_une_fermeture(id):
+    if not supprimer_fermeture(get_db(), id):
+        abort(404)
+    return _parametres_enregistres()
+
+
+@bp.route("/logo")
+@connexion_requise
+def logo():
+    """Le logo de l'entreprise de la session, jamais celui d'une autre."""
+    dossier = dossier_entreprise(entreprise_courante())
+    fichier = trouver_logo(dossier)
+    if fichier is None:
+        abort(404)
+    reponse = send_from_directory(dossier, fichier)
+    reponse.headers["Cache-Control"] = "no-cache"  # un nouveau logo s'affiche tout de suite
+    return reponse
 
 
 @bp.route("/justificatifs/<id:id>")
