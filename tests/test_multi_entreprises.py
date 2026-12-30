@@ -229,10 +229,21 @@ def test_plateforme_perdue_avec_des_entreprises_refusee(app, tmp_path):
     (tmp_path / "plateforme.db").unlink()
     base = tmp_path / "entreprises" / "1" / "conges.db"
     contenu = base.read_bytes()
-    with pytest.raises(RuntimeError, match="ancienne version"):
+    with pytest.raises(RuntimeError) as erreur:
         create_app({"TESTING": True, "DOSSIER_DONNEES": str(tmp_path)})
+    assert str(erreur.value) == (
+        "Le fichier plateforme.db est introuvable alors que des données d'entreprises "
+        "existent dans instance/entreprises/ : restaurez-le (ne supprimez pas le dossier).")
     assert base.read_bytes() == contenu
     assert sorted(p.name for p in (tmp_path / "entreprises").iterdir()) == ["1"]
+
+
+def test_base_d_entreprise_absente_au_demarrage(app, tmp_path):
+    autre_entreprise(app)
+    (tmp_path / "entreprises" / "2" / "conges.db").unlink()
+    with pytest.raises(RuntimeError, match="base de l'entreprise n° 2 est introuvable"):
+        create_app({"TESTING": True, "DOSSIER_DONNEES": str(tmp_path)})
+    assert not (tmp_path / "entreprises" / "2" / "conges.db").exists()
 
 
 @pytest.mark.parametrize("methode", ["get", "post"])

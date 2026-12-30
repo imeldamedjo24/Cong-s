@@ -15,6 +15,12 @@ from app import db as base
 from app.regles import RegleViolee
 
 MESSAGE_EMAIL_PRIS = "Cet e-mail est déjà utilisé."
+MESSAGE_PLATEFORME_PERDUE = (
+    "Le fichier plateforme.db est introuvable alors que des données d'entreprises "
+    "existent dans instance/entreprises/ : restaurez-le (ne supprimez pas le dossier).")
+MESSAGE_BASE_ABSENTE = (
+    "La base de l'entreprise n° {0} est introuvable (instance/entreprises/{0}/conges.db) : "
+    "restaurez-la avant de relancer l'application.")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entreprises (
@@ -70,10 +76,12 @@ def init_plateforme():
         # d'ailleurs. On s'arrête plutôt que de recréer une démo par-dessus ces données.
         dossier_entreprises = os.path.join(dossier, "entreprises")
         if os.path.isdir(dossier_entreprises) and os.listdir(dossier_entreprises):
-            raise RuntimeError(base.MESSAGE_ANCIENNE_VERSION)
+            raise RuntimeError(MESSAGE_PLATEFORME_PERDUE)
         _creer_demo()
         return
     for entreprise_id in ids:
+        if not os.path.isfile(base.chemin_base(entreprise_id)):
+            raise RuntimeError(MESSAGE_BASE_ABSENTE.format(entreprise_id))
         base.utiliser_entreprise(entreprise_id)
         base.init_db()  # base existante : vérifie seulement son schéma
 
