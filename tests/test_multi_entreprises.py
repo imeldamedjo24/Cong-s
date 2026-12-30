@@ -212,15 +212,14 @@ def test_justificatif_dans_le_dossier_de_l_entreprise(app, tmp_path):
 
 # --- Retours de revue ---------------------------------------------------------
 
-def test_dossier_d_entreprise_existant_refuse_et_garde_intact(app, tmp_path):
+def test_dossier_d_entreprise_existant_saute_et_garde_intact(app, tmp_path):
     dossier = tmp_path / "entreprises" / "2"
     dossier.mkdir()
     (dossier / "a-garder.txt").write_text("important")
     with app.app_context():
-        with pytest.raises(RuntimeError, match="existe déjà"):
-            creer_entreprise("Autre")
+        assert creer_entreprise("Autre") == 3  # le numéro 2 est abandonné
         assert get_entreprise(2) is None
-        assert get_plateforme().execute("SELECT COUNT(*) FROM entreprises").fetchone()[0] == 1
+        assert get_plateforme().execute("SELECT COUNT(*) FROM entreprises").fetchone()[0] == 2
     assert (dossier / "a-garder.txt").read_text() == "important"
     assert sorted(p.name for p in dossier.iterdir()) == ["a-garder.txt"]
 

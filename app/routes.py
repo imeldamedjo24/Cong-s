@@ -7,7 +7,8 @@ from flask import (Blueprint, abort, current_app, flash, redirect, render_templa
 
 from app.activation import MESSAGE_LIEN_INVALIDE, activer, compte_pour_jeton
 from app.admin import (ROLES, creer_compte, email_valide, get_compte, lire_solde,
-                       lister_comptes, modifier_compte)
+                       lister_comptes, modifier_compte,
+                       verifier_identite)
 from app.auth import (changer_mot_de_passe, connexion_requise, role_requis,
                       utilisateur_courant, verifier_identifiants)
 from app.db import dossier_uploads, entreprise_courante, get_db, utiliser_entreprise
@@ -16,7 +17,8 @@ from app.demandes import (absences_entre, annuler, autres_absents, creer_demande
                           demandes_traitees, get_demande, horodatage, ids_nouvelles_demandes,
                           marquer_visite, salaries_actifs, soldes)
 from app.emails import EnvoiImpossible, envoyer_lien
-from app.plateforme import entreprise_active, entreprise_de_l_email
+from app.plateforme import (creer_entreprise, entreprise_active, entreprise_de_l_email,
+                            inscrire_email, supprimer_entreprise)
 from app.regles import TYPES, RegleViolee, formater_jours, jours_feries
 
 bp = Blueprint("routes", __name__)
@@ -26,6 +28,14 @@ MESSAGE_OUBLI = ("Si un compte actif correspond à cette adresse, "
                  "un e-mail vient de lui être envoyé.")
 MESSAGE_ECHEC_ENVOI = ("L'e-mail n'a pas pu être envoyé à {}. Vérifiez la configuration de "
                        "l'envoi des e-mails, puis réessayez.")
+
+NOM_ENTREPRISE_MAXIMUM = 100
+MESSAGE_DEJA_INSCRIT = ("Cet e-mail est déjà utilisé. Connectez-vous ou utilisez "
+                        "« Mot de passe oublié ? ».")
+MESSAGE_ESPACE_CREE = ("Votre espace « {} » est créé. Un e-mail vient d'être envoyé à {} "
+                       "pour choisir votre mot de passe.")
+MESSAGE_INVITATION_PERDUE = ("L'e-mail n'a pas pu être envoyé à {}. Utilisez « Mot de passe "
+                             "oublié ? » pour recevoir un nouveau lien.")
 
 
 @bp.after_app_request
@@ -118,6 +128,59 @@ def mot_de_passe_oublie():
         except EnvoiImpossible as erreur:
             current_app.logger.error("Mot de passe oublié : envoi impossible (%s)", erreur)
     return render_template("mot_de_passe_oublie.html", message=MESSAGE_OUBLI)
+
+
+def _creer_espace(entreprise, nom, email) -> None:
+    """Crée l'entreprise et son administrateur, sans mot de passe ; lève RegleViolee.
+
+    L'entreprise créée reste l'entreprise courante. Si la suite échoue, par exemple parce
+    que l'adresse vient d'être prise ailleurs, l'entreprise est supprimée."""
+    entreprise_id = creer_entreprise(entreprise)
+    try:
+        with get_db() as db:
+            db.execute(
+                "INSERT INTO utilisateurs (nom, email, role, solde_conges_payes, solde_rtt)"
+                " VALUES (?, ?, 'admin', 0, 0)", (nom, email))
+        inscrire_email(email, entreprise_id)
+    except BaseException:
+        supprimer_entreprise(entreprise_id)
+        raise
+
+
+@bp.route("/inscription", methods=["GET", "POST"])
+def inscription():
+    """Page publique : une personne crée l'espace de son entreprise et en devient l'admin."""
+    saisie = {champ: request.form.get(champ, "") for champ in ("entreprise", "nom", "email")}
+    if request.method == "GET":
+        return render_template("inscription.html", saisie=saisie)
+    try:
+        entreprise = saisie["entreprise"].strip()
+        if not entreprise:
+            raise RegleViolee("Le nom de l'entreprise est obligatoire.")
+        if len(entreprise) > NOM_ENTREPRISE_MAXIMUM:
+            raise RegleViolee("Le nom de l'entreprise ne doit pas dépasser "
+                              f"{NOM_ENTREPRISE_MAXIMUM} caractères.")
+        nom, email = verifier_identite(saisie["nom"], saisie["email"])
+        # Vérifié avant de créer quoi que ce soit.
+        if entreprise_de_l_email(email) is not None:
+            raise RegleViolee(MESSAGE_DEJA_INSCRIT)
+        try:
+            _creer_espace(entreprise, nom, email)
+        except RegleViolee:  # l'adresse a été prise entre-temps
+            raise RegleViolee(MESSAGE_DEJA_INSCRIT) from None
+    except RegleViolee as refus:
+        return render_template("inscription.html", saisie=saisie, erreur=str(refus)), 400
+
+    db = get_db()
+    compte = db.execute("SELECT * FROM utilisateurs WHERE email = ?", (email,)).fetchone()
+    try:
+        envoyer_lien(db, compte, invitation=True)
+    except EnvoiImpossible as erreur:
+        # L'espace est gardé : « Mot de passe oublié ? » enverra un nouveau lien.
+        current_app.logger.error("Inscription : envoi impossible (%s)", erreur)
+        return render_template("inscription.html", echec=MESSAGE_INVITATION_PERDUE.format(email))
+    return render_template("inscription.html",
+                           confirmation=MESSAGE_ESPACE_CREE.format(entreprise, email))
 
 
 @bp.route("/compte", methods=["GET", "POST"])

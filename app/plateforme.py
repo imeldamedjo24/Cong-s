@@ -99,42 +99,62 @@ def entreprise_active(entreprise_id) -> bool:
     return entreprise is not None and bool(entreprise["actif"])
 
 
+def _reserver_numero(nom: str) -> tuple[int, str]:
+    """Enregistre la ligne de l'entreprise et crée son dossier ; renvoie numéro et dossier.
+
+    La ligne est enregistrée avant le dossier : AUTOINCREMENT ne redonne alors jamais un
+    numéro dont le dossier était déjà pris, et l'inscription ne reste pas bloquée dessus."""
+    plateforme = get_plateforme()
+    os.makedirs(os.path.join(current_app.config["DOSSIER_DONNEES"], "entreprises"),
+                exist_ok=True)
+    while True:
+        with plateforme:
+            entreprise_id = plateforme.execute(
+                "INSERT INTO entreprises (nom, cree_le) VALUES (?, ?)",
+                (nom, datetime.now().isoformat(timespec="seconds")),
+            ).lastrowid
+        dossier = base.dossier_entreprise(entreprise_id)
+        try:
+            os.mkdir(dossier)  # échoue si le dossier existe : ses fichiers ne sont pas à nous
+            return entreprise_id, dossier
+        except OSError as erreur:
+            with plateforme:
+                plateforme.execute("DELETE FROM entreprises WHERE id = ?", (entreprise_id,))
+            if not isinstance(erreur, FileExistsError):
+                raise
+            current_app.logger.warning(
+                "Le dossier %s existe déjà : il est laissé tel quel, numéro suivant.", dossier)
+
+
 def creer_entreprise(nom: str) -> int:
     """Crée l'entreprise, son dossier et sa base (schéma et données de base).
 
-    L'entreprise créée devient l'entreprise courante. Si son dossier existe déjà,
-    RuntimeError et rien n'est créé. En cas d'échec, ce que cet appel a créé est retiré
-    (ligne et dossier) ; un dossier qui existait avant n'est jamais touché."""
-    plateforme = get_plateforme()
-    entreprise_id = plateforme.execute(
-        "INSERT INTO entreprises (nom, cree_le) VALUES (?, ?)",
-        (nom, datetime.now().isoformat(timespec="seconds")),
-    ).lastrowid
-    dossier = base.dossier_entreprise(entreprise_id)
-    try:
-        os.makedirs(os.path.dirname(dossier), exist_ok=True)
-        os.mkdir(dossier)  # échoue si le dossier existe : ses fichiers ne sont pas à nous
-    except FileExistsError:
-        plateforme.rollback()  # la ligne n'a pas été enregistrée
-        raise RuntimeError(
-            f"Le dossier {dossier} existe déjà : il appartient peut-être à une autre "
-            "installation. Déplacez-le ou supprimez-le, puis réessayez.") from None
-    except OSError:
-        plateforme.rollback()
-        raise
-    plateforme.commit()
+    L'entreprise créée devient l'entreprise courante. Si un dossier occupe déjà un numéro,
+    ce numéro est abandonné et le suivant est pris : ce dossier n'est jamais touché. En cas
+    d'échec, ce que cet appel a créé est retiré (ligne et dossier)."""
+    entreprise_id, dossier = _reserver_numero(nom)
     try:
         os.mkdir(os.path.join(dossier, "uploads"))
         sqlite3.connect(base.chemin_base(entreprise_id)).close()  # seul endroit qui crée la base
         base.utiliser_entreprise(entreprise_id)
         base.init_db()
     except Exception:
-        base.close_db()
-        shutil.rmtree(dossier, ignore_errors=True)  # créé par cet appel, juste au-dessus
-        with plateforme:
-            plateforme.execute("DELETE FROM entreprises WHERE id = ?", (entreprise_id,))
+        supprimer_entreprise(entreprise_id)
         raise
     return entreprise_id
+
+
+def supprimer_entreprise(entreprise_id: int) -> None:
+    """Retire une entreprise créée par creer_entreprise : sa ligne, ses adresses, son dossier.
+
+    Sans ligne pour ce numéro, rien n'est touché : un dossier resté là n'est pas à nous."""
+    base.close_db()
+    with get_plateforme() as plateforme:
+        plateforme.execute("DELETE FROM annuaire WHERE entreprise_id = ?", (entreprise_id,))
+        existait = plateforme.execute(
+            "DELETE FROM entreprises WHERE id = ?", (entreprise_id,)).rowcount == 1
+    if existait:
+        shutil.rmtree(base.dossier_entreprise(entreprise_id), ignore_errors=True)
 
 
 def _creer_demo():

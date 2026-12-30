@@ -1,0 +1,179 @@
+"""Inscription libre d'une entreprise : /inscription."""
+import html
+
+import pytest
+
+from app.db import UTILISATEURS_INITIAUX
+from app.emails import EnvoiImpossible
+from app.plateforme import get_entreprise, get_plateforme, supprimer_entreprise
+from tests.conftest import dans_entreprise, emails, lien_recu
+
+SAISIE = {"entreprise": "Boulangerie Martin", "nom": "Paul Martin",
+          "email": "paul@martin.example"}
+DEJA_PRIS = ("Cet e-mail est déjà utilisé. Connectez-vous ou utilisez "
+             "« Mot de passe oublié ? ».")
+
+
+def inscrire(client, **champs):
+    return client.post("/inscription", data={**SAISIE, **champs})
+
+
+def texte(reponse):
+    """La page en texte, avec les apostrophes et guillemets non échappés."""
+    return html.unescape(reponse.get_data(as_text=True))
+
+
+def etat(app, tmp_path):
+    """Numéros d'entreprises, dossiers et adresses de l'annuaire."""
+    with app.app_context():
+        plateforme = get_plateforme()
+        ids = [r[0] for r in plateforme.execute("SELECT id FROM entreprises ORDER BY id")]
+        adresses = {r["email"]: r["entreprise_id"]
+                    for r in plateforme.execute("SELECT * FROM annuaire")}
+    return ids, sorted(p.name for p in (tmp_path / "entreprises").iterdir()), adresses
+
+
+def test_page_et_lien_depuis_la_connexion(client):
+    assert 'href="/inscription"' in texte(client.get("/connexion"))
+    page = texte(client.get("/inscription"))
+    for attendu in ("Créer l'espace de mon entreprise", 'name="entreprise"', 'name="nom"',
+                    'name="email"', "Créer l'espace</button>", "Déjà un compte ?"):
+        assert attendu in page
+
+
+def test_parcours_complet(app, client):
+    reponse = inscrire(client, entreprise="  Boulangerie Martin ", email=" Paul@Martin.example ")
+    assert reponse.status_code == 200
+    assert ("Votre espace « Boulangerie Martin » est créé. Un e-mail vient d'être envoyé à "
+            "paul@martin.example pour choisir votre mot de passe.") in texte(reponse)
+    assert "<form" not in texte(reponse)
+    assert [m["sujet"] for m in emails(app)] == ["Votre compte Congés"]
+    assert "7 jours" in emails(app)[0]["corps"]
+    with dans_entreprise(app, 2) as db:
+        comptes = [dict(c) for c in db.execute("SELECT * FROM utilisateurs")]
+        assert db.execute("SELECT COUNT(*) FROM demandes").fetchone()[0] == 0
+    assert len(comptes) == 1
+    admin = comptes[0]
+    assert (admin["nom"], admin["email"], admin["role"]) == (
+        "Paul Martin", "paul@martin.example", "admin")
+    assert admin["mot_de_passe_hash"] is None
+    assert (admin["solde_conges_payes"], admin["solde_rtt"]) == (0, 0)
+
+    lien = lien_recu(app, "paul@martin.example")
+    assert "/activer/2/" in lien
+    client.post(lien, data={"nouveau_mot_de_passe": "pain-frais-2026",
+                            "confirmation": "pain-frais-2026"})
+    reponse = client.post("/connexion", data={"email": "paul@martin.example",
+                                              "mot_de_passe": "pain-frais-2026"})
+    assert reponse.headers["Location"] == "/admin"
+    # La nouvelle entreprise ne voit aucune donnée de la démo.
+    page = texte(client.get("/admin"))
+    assert "Paul Martin" in page
+    for nom, adresse, *_ in UTILISATEURS_INITIAUX:
+        assert nom not in page and adresse not in page
+    assert client.get("/admin/comptes/2").status_code == 404
+    # La démo n'a pas bougé.
+    with dans_entreprise(app) as db:
+        assert db.execute("SELECT COUNT(*) FROM utilisateurs").fetchone()[0] == 8
+
+
+@pytest.mark.parametrize("email", ["alice@conges.local", " ALICE@conges.local "])
+def test_e_mail_deja_pris_rien_n_est_cree(app, client, tmp_path, email):
+    avant = etat(app, tmp_path)
+    reponse = inscrire(client, email=email)
+    assert reponse.status_code == 400
+    assert DEJA_PRIS in texte(reponse)
+    assert 'value="Boulangerie Martin"' in texte(reponse)
+    assert etat(app, tmp_path) == avant
+    assert emails(app) == []
+
+
+@pytest.mark.parametrize("champs, message", [
+    ({"entreprise": "  "}, "Le nom de l'entreprise est obligatoire."),
+    ({"entreprise": "x" * 101}, "Le nom de l'entreprise ne doit pas dépasser 100 caractères."),
+    ({"nom": " "}, "Le nom est obligatoire."),
+    ({"email": ""}, "L'e-mail est obligatoire."),
+    ({"email": "pas-une-adresse"}, "Adresse e-mail invalide."),
+    ({"email": "a@b.example,c@d.example"}, "Adresse e-mail invalide."),
+    # Les champs sont vérifiés dans l'ordre du formulaire.
+    ({"entreprise": "", "nom": "", "email": ""}, "Le nom de l'entreprise est obligatoire."),
+    ({"nom": "", "email": ""}, "Le nom est obligatoire."),
+])
+def test_champs_invalides(app, client, tmp_path, champs, message):
+    avant = etat(app, tmp_path)
+    reponse = inscrire(client, **champs)
+    assert reponse.status_code == 400
+    page = texte(reponse)
+    assert message in page
+    for champ, valeur in {**SAISIE, **champs}.items():
+        assert f'name="{champ}" value="{valeur}"' in page
+    assert etat(app, tmp_path) == avant
+    assert emails(app) == []
+
+
+def test_nom_d_entreprise_de_100_caracteres_accepte(client):
+    assert inscrire(client, entreprise="x" * 100).status_code == 200
+
+
+def test_course_sur_l_e_mail_supprime_l_entreprise(app, client, tmp_path, monkeypatch):
+    avant = etat(app, tmp_path)
+    # L'adresse paraît libre au moment de la vérification, mais elle est prise ensuite.
+    monkeypatch.setattr("app.routes.entreprise_de_l_email", lambda email: None)
+    reponse = inscrire(client, email="alice@conges.local")
+    assert reponse.status_code == 400
+    assert DEJA_PRIS in texte(reponse)
+    assert etat(app, tmp_path) == avant
+    assert emails(app) == []
+
+
+def test_panne_pendant_la_creation_supprime_l_entreprise(app, client, tmp_path, monkeypatch):
+    def panne(email, entreprise_id):
+        raise OSError("disque plein")
+
+    avant = etat(app, tmp_path)
+    monkeypatch.setattr("app.routes.inscrire_email", panne)
+    with pytest.raises(OSError):
+        inscrire(client)
+    assert etat(app, tmp_path) == avant
+
+
+def test_dossier_orphelin_ne_bloque_pas_les_inscriptions(app, client, tmp_path):
+    for numero in ("2", "3"):
+        orphelin = tmp_path / "entreprises" / numero
+        orphelin.mkdir()
+        (orphelin / "a-garder.txt").write_text("important")
+    assert inscrire(client).status_code == 200
+    ids, _, adresses = etat(app, tmp_path)
+    assert ids == [1, 4]
+    assert adresses["paul@martin.example"] == 4
+    for numero in ("2", "3"):
+        orphelin = tmp_path / "entreprises" / numero
+        assert sorted(p.name for p in orphelin.iterdir()) == ["a-garder.txt"]
+
+
+def test_supprimer_entreprise_inconnue_ne_touche_a_rien(app, tmp_path):
+    orphelin = tmp_path / "entreprises" / "2"
+    orphelin.mkdir()
+    with app.app_context():
+        supprimer_entreprise(2)
+        assert get_entreprise(1) is not None
+    assert orphelin.is_dir()
+
+
+def test_echec_d_envoi_garde_l_espace(app, client, tmp_path, monkeypatch):
+    def echec(*args):
+        raise EnvoiImpossible("serveur injoignable")
+
+    with monkeypatch.context() as contexte:
+        contexte.setattr("app.emails.envoyer_email", echec)
+        reponse = inscrire(client)
+    assert reponse.status_code == 200
+    page = texte(reponse)
+    assert ("L'e-mail n'a pas pu être envoyé à paul@martin.example. Utilisez "
+            "« Mot de passe oublié ? » pour recevoir un nouveau lien.") in page
+    assert 'class="erreur"' in page
+    assert "est créé" not in page
+    assert 'href="/mot-de-passe-oublie"' in page
+    assert etat(app, tmp_path)[2]["paul@martin.example"] == 2
+    client.post("/mot-de-passe-oublie", data={"email": "paul@martin.example"})
+    assert "/activer/2/" in lien_recu(app, "paul@martin.example")

@@ -39,8 +39,8 @@ def get_compte(db, compte_id):
     return db.execute("SELECT * FROM utilisateurs WHERE id = ?", (compte_id,)).fetchone()
 
 
-def _verifier(db, compte_id, nom, email, role, solde_cp, solde_rtt):
-    """Valide les champs communs ; renvoie le nom et l'e-mail normalisés."""
+def verifier_identite(nom: str, email: str) -> tuple[str, str]:
+    """Le nom et l'e-mail normalisés ; lève RegleViolee."""
     nom, email = nom.strip(), email.strip().lower()
     if not nom:
         raise RegleViolee("Le nom est obligatoire.")
@@ -48,6 +48,12 @@ def _verifier(db, compte_id, nom, email, role, solde_cp, solde_rtt):
         raise RegleViolee("L'e-mail est obligatoire.")
     if not email_valide(email):
         raise RegleViolee("Adresse e-mail invalide.")
+    return nom, email
+
+
+def _verifier(db, compte_id, nom, email, role, solde_cp, solde_rtt):
+    """Valide les champs communs ; renvoie le nom et l'e-mail normalisés."""
+    nom, email = verifier_identite(nom, email)
     autre = db.execute(
         "SELECT 1 FROM utilisateurs WHERE email = ? AND id IS NOT ?", (email, compte_id)
     ).fetchone()
