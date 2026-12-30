@@ -16,16 +16,27 @@ def test_accueil_sans_session_redirige_connexion(client):
     assert reponse.headers["Location"].endswith("/connexion")
 
 
-def test_accueil_connecte_redirige_vers_role(client):
-    connecter(client, "Marc")
-    assert client.get("/").headers["Location"].endswith("/manager")
+def test_accueil_deconnecte_et_ramene_a_la_connexion(client):
+    """Ouvrir l'adresse de l'appli ramène toujours à la page de connexion."""
+    connecter(client, "Sophie")
+    reponse = client.get("/")
+    assert reponse.status_code == 302
+    assert reponse.headers["Location"].endswith("/connexion")
+    # La session est fermée : les pages protégées redemandent la connexion.
+    assert client.get("/admin").headers["Location"].endswith("/connexion")
 
 
-def test_connexion_deja_connecte_redirige_vers_role(client):
+def test_connexion_deja_connecte_affiche_le_formulaire(client):
     connecter(client, "Alice")
     reponse = client.get("/connexion")
-    assert reponse.status_code == 302
-    assert reponse.headers["Location"].endswith("/salarie")
+    assert reponse.status_code == 200
+    assert 'name="mot_de_passe"' in reponse.get_data(as_text=True)
+
+
+def test_logo_ramene_a_l_ecran_du_role_sans_deconnecter(client):
+    connecter(client, "Marc")
+    texte = client.get("/manager").get_data(as_text=True)
+    assert 'class="marque" href="/manager"' in texte
 
 
 def test_page_connexion_affiche_formulaire(client):

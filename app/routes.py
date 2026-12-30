@@ -21,17 +21,13 @@ bp = Blueprint("routes", __name__)
 
 @bp.route("/")
 def accueil():
-    utilisateur = utilisateur_courant()
-    if utilisateur is None:
-        return redirect(url_for("routes.connexion"))
-    return redirect(url_for("routes." + utilisateur["role"]))
+    """L'adresse de l'appli ramène toujours à la connexion : on ferme la session en cours."""
+    session.clear()
+    return redirect(url_for("routes.connexion"))
 
 
 @bp.route("/connexion", methods=["GET", "POST"])
 def connexion():
-    utilisateur = utilisateur_courant()
-    if utilisateur is not None:
-        return redirect(url_for("routes." + utilisateur["role"]))
     if request.method == "GET":
         return render_template("connexion.html", email="")
     email = request.form.get("email", "")

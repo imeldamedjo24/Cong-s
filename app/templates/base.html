@@ -11,7 +11,7 @@
 </head>
 <body>
   <header class="entete">
-    <a class="marque" href="{{ url_for('routes.accueil') }}">
+    <a class="marque" href="{{ url_for('routes.' ~ utilisateur['role']) if utilisateur else url_for('routes.accueil') }}">
       Congés
     </a>
     {% if utilisateur %}

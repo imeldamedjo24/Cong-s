@@ -79,8 +79,7 @@ def test_compte_de_demo_sophie(app):
 
 def test_admin_arrive_sur_la_gestion_des_comptes(client):
     assert connecter(client, "Sophie").headers["Location"] == "/admin"
-    assert client.get("/").headers["Location"] == "/admin"
-    assert client.get("/connexion").headers["Location"] == "/admin"
+    assert client.get("/admin").status_code == 200
 
 
 def test_liste_des_comptes(admin):
