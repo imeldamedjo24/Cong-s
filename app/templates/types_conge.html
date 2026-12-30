@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block titre %}Types de congé{% endblock %}
-{% macro champs(saisie) %}
+{% macro champs(saisie, note_decompte=False) %}
     <div class="ligne-champs">
       <label>Libellé <input type="text" name="libelle" value="{{ saisie['libelle'] }}" maxlength="50" required></label>
       <label>Couleur
@@ -18,6 +18,7 @@
         </select>
       </label>
     </div>
+    {% if note_decompte %}<p class="note">Les demandes en attente de ce type seront décomptées selon ce nouveau réglage.</p>{% endif %}
     <div class="demi-journees">
       <label class="case"><input type="checkbox" name="justificatif" value="1"{% if saisie['justificatif'] %} checked{% endif %}> Justificatif obligatoire</label>
       <label class="case"><input type="checkbox" name="passe_autorise" value="1"{% if saisie['passe_autorise'] %} checked{% endif %}> Dates passées autorisées</label>
@@ -44,7 +45,7 @@
     <details>
       <summary>Modifier « {{ t['libelle'] }} »</summary>
       <form method="post" action="{{ url_for('routes.modifier_un_type', code=code) }}" class="formulaire-demande">
-        {{ champs(t) }}
+        {{ champs(t, note_decompte=True) }}
         <button type="submit">Enregistrer</button>
       </form>
     </details>

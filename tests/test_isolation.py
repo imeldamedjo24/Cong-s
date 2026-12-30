@@ -484,6 +484,17 @@ def test_fichiers_ranges_dans_le_dossier_de_leur_entreprise(app, tmp_path, camps
     assert contenus(autre) == avant_autre
 
 
+def test_type_qui_n_existe_que_chez_l_autre_est_refuse(app, camps):
+    ent, autre = camps
+    avant, avant_autre = photo(app, ent), photo(app, autre)
+    reponse = client_de(app, ent, "salarie").post("/salarie/demandes", data={
+        "type": code_propre(autre), "date_debut": "2027-05-10", "date_fin": "2027-05-10"})
+    assert reponse.status_code == 400
+    assert "Ce type de congé n&#39;est plus disponible." in reponse.get_data(as_text=True)
+    verifier_sans_fuite(reponse, autre)
+    assert (photo(app, ent), photo(app, autre)) == (avant, avant_autre)
+
+
 def test_justificatif_1_refuse_a_l_admin(app, camps):
     ent, _ = camps
     assert client_de(app, ent, "admin").get("/justificatifs/1").status_code == 403

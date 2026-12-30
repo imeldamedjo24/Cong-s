@@ -411,3 +411,51 @@ def test_fonctions_de_gestion(app):
         assert types_conge.supprimer(db, code) is False
         with pytest.raises(RegleViolee, match="palette"):
             types_conge.ajouter(db, "Autre", "#123456", False, "aucun", False)
+
+
+def test_ajout_concurrent_sans_erreur_500(app, admin, monkeypatch):
+    """Si le code est pris entre le calcul et l'écriture : message, pas d'erreur 500."""
+    monkeypatch.setattr(types_conge, "generer_code", lambda libelle, existants: "rtt")
+    avant = types(app)
+    reponse = admin.post(URL, data=champs("Formation"))
+    assert reponse.status_code == 400
+    assert "Ce type vient d'être ajouté par ailleurs : réessayez." in texte(reponse)
+    assert types(app) == avant
+
+
+def test_type_desactive_pendant_l_envoi(app, tmp_path, monkeypatch):
+    """Le type est revérifié à l'écriture ; le justificatif enregistré est retiré."""
+    from app import demandes
+    from app.db import dossier_uploads
+    with dans_entreprise(app) as db:
+        encore_actif = types_conge.charger(db)  # lu avant la désactivation
+        monkeypatch.setattr(demandes, "charger", lambda _db: encore_actif)
+        db.execute("UPDATE types_conge SET actif = 0 WHERE code = 'maladie'")
+        db.commit()
+        with pytest.raises(RegleViolee, match="Ce type de congé n'est plus disponible."):
+            demandes.creer_demande(db, 1, "maladie", date(2026, 1, 12), date(2026, 1, 12),
+                                   "", ("arret.pdf", b"%PDF-1.4 x"), dossier_uploads(),
+                                   AUJOURD_HUI)
+        assert db.execute("SELECT COUNT(*) FROM demandes").fetchone()[0] == 0
+        assert list((tmp_path / "entreprises" / "1" / "uploads").iterdir()) == []
+
+
+def test_demande_d_un_type_disparu_s_affiche(app, client):
+    """Une ligne dont le type n'existe plus ne provoque jamais d'erreur 500."""
+    app.config["AUJOURD_HUI"] = AUJOURD_HUI
+    with dans_entreprise(app) as db:
+        db.execute("INSERT INTO demandes (utilisateur_id, type, date_debut, date_fin,"
+                   " nb_jours, statut, cree_le, decide_le) VALUES (1, 'fantome',"
+                   " '2026-01-12', '2026-01-13', 2, 'acceptee', '2026-01-01', '2026-01-02')")
+        db.execute("UPDATE utilisateurs SET derniere_visite = '2000-01-01'")  # bandeau
+        db.commit()
+    connecter(client, "Alice")
+    page = texte(client.get("/salarie"))
+    assert '<p class="titre">Type supprimé</p>' in page
+    assert "(Type supprimé) a été acceptée." in page
+    marc = en_tant_que(client, "Marc")
+    assert "Type supprimé, 12/01–13/01" in texte(marc.get("/manager"))
+    calendrier = texte(marc.get("/manager/calendrier?mois=2026-01"))
+    assert 'style="--couleur: #4a5f78" title="Type supprimé, acceptée"' in calendrier
+    assert ">Type supprimé</li>" not in calendrier  # pas dans la légende
+    assert en_tant_que(marc, "Sophie").get(URL).status_code == 200

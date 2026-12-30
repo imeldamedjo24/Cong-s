@@ -409,7 +409,7 @@ label { display: grid; gap: 0.2rem; font-weight: 600; font-size: 0.85rem; color:
 }
 
 /* Acceptée : plein ; en attente : hachuré ; demi-journée : une demi-case. */
-.absence { background-image: linear-gradient(var(--couleur, var(--encre-douce)), var(--couleur, var(--encre-douce))); }
+.absence { --couleur: var(--encre-douce); background-image: linear-gradient(var(--couleur), var(--couleur)); }
 .absence.attente { background-image: repeating-linear-gradient(-45deg, var(--couleur) 0 3px, #fff 3px 6px); }
 .calendrier .demi-matin, .calendrier .demi-apres-midi { background-repeat: no-repeat; background-size: 50% 100%; }
 .calendrier .demi-matin { background-position: left; }

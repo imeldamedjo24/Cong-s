@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 from app.justificatifs import enregistrer
 from app.parametres import get_parametres, lister_fermetures
-from app.regles import (RegleViolee, chevauche, est_ouvre, formater_jours, jours_feries,
+from app.regles import (MESSAGE_TYPE_INDISPONIBLE, RegleViolee, chevauche, est_ouvre, formater_jours, jours_feries,
                         verifier_dates)
 from app.types_conge import DECOMPTES, charger
 
@@ -108,10 +108,14 @@ def creer_demande(db, utilisateur_id, type_, debut, fin, motif, fichier,
             "INSERT INTO demandes (utilisateur_id, type, date_debut, date_fin, nb_jours, "
             "motif, statut, justificatif_chemin, justificatif_nom, cree_le, "
             "debut_apres_midi, fin_matin) "
-            "VALUES (?, ?, ?, ?, ?, ?, 'en_attente', ?, ?, ?, ?, ?)",
+            "SELECT ?, ?, ?, ?, ?, ?, 'en_attente', ?, ?, ?, ?, ? "
+            # Revérifié à l'écriture : le type a pu être désactivé ou supprimé entre-temps.
+            "WHERE EXISTS (SELECT 1 FROM types_conge WHERE code = ? AND actif = 1)",
             (utilisateur_id, type_, debut.isoformat(), fin.isoformat(), nb_jours, motif,
-             chemin, nom_fichier, horodatage(), debut_apres_midi, fin_matin),
+             chemin, nom_fichier, horodatage(), debut_apres_midi, fin_matin, type_),
         )
+        if curseur.rowcount != 1:
+            raise RegleViolee(MESSAGE_TYPE_INDISPONIBLE)
         db.commit()
     except Exception:
         db.rollback()

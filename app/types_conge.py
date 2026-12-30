@@ -3,6 +3,7 @@
 Les quatre types de départ sont créés avec la base (schema.sql). Le code d'un type est
 fixé à sa création ; tout le reste se modifie."""
 import re
+import sqlite3
 import unicodedata
 
 from app.regles import RegleViolee
@@ -30,6 +31,22 @@ DECOMPTES = {
     "aucun": ("Aucun", None),
 }
 
+# Affiché pour une demande dont le type n'existe plus (ne devrait pas arriver : un type
+# utilisé ne peut pas être supprimé). Aucun décompte.
+TYPE_SUPPRIME = {"libelle": "Type supprimé", "couleur": None, "teinte": COULEUR_INCONNUE,
+                 "justificatif": False, "decompte": "aucun", "solde": None,
+                 "passe_autorise": False, "actif": False}
+
+
+class Types(dict):
+    """Les types de l'entreprise : un code absent donne TYPE_SUPPRIME au lieu d'une erreur.
+
+    `code in types` reste faux pour un code absent."""
+
+    def __missing__(self, code):
+        return TYPE_SUPPRIME
+
+
 MESSAGE_TYPE_UTILISE = "Ce type est utilisé par des demandes : désactivez-le plutôt."
 
 
@@ -40,7 +57,7 @@ def teinte(couleur: str) -> str:
 
 def charger(db) -> dict:
     """Tous les types, actifs ou non, dans l'ordre d'affichage : {code: infos}."""
-    types = {}
+    types = Types()
     for ligne in db.execute("SELECT * FROM types_conge ORDER BY ordre, code"):
         types[ligne["code"]] = {
             "libelle": ligne["libelle"],
@@ -57,7 +74,7 @@ def charger(db) -> dict:
 
 def actifs(types: dict) -> dict:
     """Les types que l'on peut encore demander."""
-    return {code: infos for code, infos in types.items() if infos["actif"]}
+    return Types({code: infos for code, infos in types.items() if infos["actif"]})
 
 
 def codes_utilises(db) -> set[str]:
@@ -97,12 +114,15 @@ def ajouter(db, libelle: str, couleur: str, justificatif: bool, decompte: str,
     """Crée un type actif, placé en dernier ; renvoie son code. Lève RegleViolee."""
     libelle = _verifier(db, libelle, couleur, decompte)
     code = generer_code(libelle, charger(db))
-    with db:
-        db.execute(
-            "INSERT INTO types_conge (code, libelle, couleur, justificatif, decompte,"
-            " passe_autorise, ordre)"
-            " VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(ordre), 0) + 1 FROM types_conge))",
-            (code, libelle, couleur, justificatif, decompte, passe_autorise))
+    try:
+        with db:
+            db.execute(
+                "INSERT INTO types_conge (code, libelle, couleur, justificatif, decompte,"
+                " passe_autorise, ordre) VALUES (?, ?, ?, ?, ?, ?,"
+                " (SELECT COALESCE(MAX(ordre), 0) + 1 FROM types_conge))",
+                (code, libelle, couleur, justificatif, decompte, passe_autorise))
+    except sqlite3.IntegrityError:  # le même code vient d'être pris par un autre ajout
+        raise RegleViolee("Ce type vient d'être ajouté par ailleurs : réessayez.") from None
     return code
 
 
