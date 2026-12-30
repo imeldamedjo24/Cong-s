@@ -23,6 +23,7 @@
         </select>
       </label>
     </div>
+    <p class="note">Les demandes déjà enregistrées ne sont pas recalculées.</p>
     <button type="submit">Enregistrer</button>
   </form>
 </section>
@@ -45,6 +46,7 @@
 
 <h2>Jours de fermeture</h2>
 <section class="panneau">
+  <p class="note">Les demandes déjà enregistrées ne sont pas recalculées.</p>
   {% if fermetures %}
   <ul class="fermetures">
     {% for f in fermetures %}

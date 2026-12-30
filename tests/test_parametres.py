@@ -1,6 +1,7 @@
 """Paramètres de l'entreprise : nom, soldes par défaut, zone, logo et fermetures."""
 import html
 import io
+import re
 from datetime import date
 
 import pytest
@@ -230,6 +231,20 @@ def test_logo_d_une_autre_entreprise_inaccessible(app, admin, tmp_path):
     assert logos(tmp_path, autre) == ["logo.jpg"]
 
 
+def test_echec_d_ecriture_du_logo_sans_fichier_residuel(admin, tmp_path, monkeypatch):
+    envoyer_logo(admin, "a.jpg", JPG)
+    dossier = tmp_path / "entreprises" / "1"
+    avant = sorted(p.name for p in dossier.iterdir())
+
+    def panne(source, destination):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr("app.parametres.os.replace", panne)
+    with pytest.raises(OSError):
+        envoyer_logo(admin, "b.png", PNG)
+    assert sorted(p.name for p in dossier.iterdir()) == avant
+
+
 # ---------- Fermetures ----------
 
 def test_ajouter_et_supprimer_une_fermeture(app, admin):
@@ -273,7 +288,30 @@ def test_fermeture_et_zone_non_decomptees_et_grisees(app, client):
     connecter(client, "Marc")
     page = client.get("/manager/calendrier?mois=2027-03").get_data(as_text=True)
     assert 'class="ferie" title="Inventaire &lt;annuel&gt;"' in page
-    assert page.count('title="Jour férié"') >= 2  # Vendredi saint, pour les salariés
+
+
+def feries_par_ligne(client, mois):
+    """Le nombre de cases « Jour férié » de chaque salarié sur le calendrier du mois."""
+    page = client.get(f"/manager/calendrier?mois={mois}").get_data(as_text=True)
+    lignes = re.findall(r'<th scope="row">(.*?)</th>(.*?)</tr>', page, re.S)
+    return {nom: cases.count('title="Jour férié"') for nom, cases in lignes}
+
+
+# Mars 2027 : lundi de Pâques (29), plus le Vendredi saint (26) en Alsace-Moselle.
+# Décembre 2028 : Noël (25), plus le 26, un mardi.
+@pytest.mark.parametrize("mois", ["2027-03", "2028-12"])
+def test_calendrier_grise_les_jours_d_alsace_moselle(client, mois):
+    connecter(client, "Marc")
+    metropole = feries_par_ligne(client, mois)
+    assert metropole and set(metropole.values()) == {1}
+    connecter(client, "Sophie")
+    enregistrer(client, zone="alsace_moselle")
+    connecter(client, "Marc")
+    assert feries_par_ligne(client, mois) == {nom: 2 for nom in metropole}
+
+
+def test_page_previent_que_les_demandes_ne_sont_pas_recalculees(admin):
+    assert "Les demandes déjà enregistrées ne sont pas recalculées." in texte(admin.get(URL))
 
 
 def test_les_reglages_d_une_entreprise_ne_changent_pas_le_decompte_d_une_autre(app, admin):

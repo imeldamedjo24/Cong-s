@@ -1,6 +1,7 @@
 """Paramètres de l'entreprise courante : réglages, jours de fermeture et logo."""
 import os
 import sqlite3
+import tempfile
 from datetime import date
 
 from app.admin import verifier_solde
@@ -90,10 +91,14 @@ def enregistrer_logo(dossier: str, nom: str, contenu: bytes) -> None:
         raise RegleViolee(MESSAGE_LOGO_TROP_GROS)
     fichier = FICHIERS_LOGO[extension]
     # Écrit à côté puis renommé : /logo ne sert jamais une image à moitié écrite.
-    provisoire = os.path.join(dossier, "nouveau-logo")
-    with open(provisoire, "wb") as f:
-        f.write(contenu)
-    os.replace(provisoire, os.path.join(dossier, fichier))
+    descripteur, provisoire = tempfile.mkstemp(dir=dossier)
+    try:
+        with os.fdopen(descripteur, "wb") as f:
+            f.write(contenu)
+        os.replace(provisoire, os.path.join(dossier, fichier))
+    except BaseException:
+        _retirer(provisoire)
+        raise
     for autre in set(FICHIERS_LOGO.values()) - {fichier}:
         _retirer(os.path.join(dossier, autre))
 
