@@ -10,6 +10,7 @@ import pytest
 from app import create_app
 from app.activation import compte_pour_jeton
 from app.db import get_db
+from app.plateforme import get_plateforme
 from app.emails import EnvoiImpossible, envoyer_email
 from tests.conftest import connecter, dans_entreprise, emails, lien_recu
 
@@ -63,7 +64,8 @@ def test_invitation_envoyee_puis_activation_et_connexion(app, admin):
     assert message["destinataire"] == "chloe@conges.local"
     assert message["sujet"] == "Votre compte Congés"
     lien = lien_recu(app, "chloe@conges.local")
-    assert message["corps"].startswith("Bonjour Chloé,")
+    assert message["corps"].startswith("Bonjour,\n")
+    assert "Chloé" not in message["sujet"] + message["corps"]
     assert "un compte a été créé pour vous" in message["corps"]
     assert f"Choisissez votre mot de passe : {lien} (valable 7 jours)." in message["corps"]
     assert "Si vous n'attendiez pas ce message, ignorez-le." in message["corps"]
@@ -111,6 +113,8 @@ def test_reinitialisation_valable_une_heure(app, admin, demandeur):
     (message,) = emails(app)
     assert message["sujet"] == "Réinitialiser votre mot de passe Congés"
     assert "(valable 1 heure)." in message["corps"]
+    assert message["corps"].startswith("Bonjour,\n")
+    assert "Alice" not in message["sujet"] + message["corps"]
     assert "Si vous n'attendiez pas ce message, ignorez-le." in message["corps"]
     lien = lien_recu(app, "alice@conges.local")
     jeton = lien.rsplit("/", 1)[1]
@@ -337,3 +341,112 @@ def test_avertissements_de_configuration(tmp_path, caplog, utilisateur, url, att
     assert len(messages) == len(attendus)
     for message, attendu in zip(messages, attendus):
         assert attendu in message
+
+
+# Limites d'envoi : désactivées en test, sauf pour les tests qui les demandent.
+MIDI = datetime(2027, 1, 12, 12, 0)
+
+
+def limiter(app, heure=30, destinataire=3):
+    app.config.update(MAIL_LIMITES_EN_TEST=True, MAINTENANT=MIDI,
+                      MAIL_LIMITE_HEURE=heure, MAIL_LIMITE_DESTINATAIRE=destinataire)
+
+
+def envoyer(app, destinataire="chloe@conges.local"):
+    with app.app_context():
+        envoyer_email(destinataire, "Objet", "Corps")
+
+
+def refuse(app, destinataire="chloe@conges.local"):
+    with pytest.raises(EnvoiImpossible, match="limite d'envoi atteinte"):
+        envoyer(app, destinataire)
+
+
+def envois_notes(app):
+    with app.app_context():
+        return [r["destinataire"] for r in get_plateforme().execute(
+            "SELECT destinataire FROM envois ORDER BY rowid")]
+
+
+def test_limites_par_defaut(app):
+    assert app.config["MAIL_LIMITE_HEURE"] == 30
+    assert app.config["MAIL_LIMITE_DESTINATAIRE"] == 3
+
+
+def test_limite_par_destinataire_sur_une_heure_glissante(app):
+    limiter(app, destinataire=2)
+    envoyer(app)
+    app.config["MAINTENANT"] = MIDI + timedelta(minutes=30)
+    envoyer(app, " Chloe@Conges.local ")  # même boîte, écrite autrement
+    refuse(app)
+    envoyer(app, "autre@conges.local")
+    assert len(emails(app)) == 3
+    app.config["MAINTENANT"] = MIDI + timedelta(minutes=59)
+    refuse(app)
+    app.config["MAINTENANT"] = MIDI + timedelta(hours=1)  # le premier envoi ne compte plus
+    envoyer(app)
+    refuse(app)
+
+
+def test_limite_globale(app):
+    limiter(app, heure=2)
+    envoyer(app, "a@conges.local")
+    envoyer(app, "b@conges.local")
+    refuse(app, "c@conges.local")
+    assert len(emails(app)) == 2
+
+
+def test_limite_en_mode_console(app, capsys):
+    limiter(app, destinataire=1)
+    app.config["TESTING"] = False
+    envoyer(app)
+    capsys.readouterr()
+    refuse(app)
+    assert capsys.readouterr().out == ""
+
+
+def test_limite_atteinte_sans_contacter_le_serveur(app, monkeypatch):
+    configurer_smtp(app, monkeypatch, FauxSMTP)
+    limiter(app, destinataire=1)
+    envoyer(app)
+    FauxSMTP.journal.clear()
+    refuse(app)
+    assert FauxSMTP.journal == []
+
+
+def test_un_envoi_en_echec_ne_compte_pas(app, monkeypatch):
+    configurer_smtp(app, monkeypatch, en_panne)
+    limiter(app, destinataire=1)
+    with pytest.raises(EnvoiImpossible, match="réseau coupé"):
+        envoyer(app)
+    assert envois_notes(app) == []
+
+
+def test_les_envois_de_plus_d_un_jour_sont_purges(app):
+    limiter(app)
+    envoyer(app, "ancien@conges.local")
+    app.config["MAINTENANT"] = MIDI + timedelta(hours=25)
+    envoyer(app, "recent@conges.local")
+    assert envois_notes(app) == ["recent@conges.local"]
+
+
+def test_limite_atteinte_le_lien_precedent_reste_valable(app, client):
+    limiter(app, destinataire=1)
+    oublie(client, "alice@conges.local")
+    lien = lien_recu(app, "alice@conges.local")
+    reponse = oublie(client, "alice@conges.local")
+    assert REPONSE_OUBLI in texte(reponse)
+    assert len(emails(app)) == 1
+    assert client.get(chemin(lien)).status_code == 200
+
+
+def test_plateforme_sans_table_des_envois_completee_au_demarrage(app, tmp_path):
+    with app.app_context(), get_plateforme() as plateforme:
+        plateforme.execute("DROP TABLE envois")
+    autre = create_app({"TESTING": True, "DOSSIER_DONNEES": str(tmp_path)})
+    assert envois_notes(autre) == []
+
+
+def test_nosniff_sur_toutes_les_reponses(client):
+    for url in ("/connexion", "/static/style.css", "/page-inconnue", "/"):
+        assert client.get(url).headers["X-Content-Type-Options"] == "nosniff"

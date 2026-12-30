@@ -48,9 +48,10 @@ def jours_feries(annee: int, zone: str = "metropole") -> frozenset[date]:
 
 
 def est_ouvre(jour: date, non_travailles: frozenset[date] = frozenset()) -> bool:
-    """Vrai du lundi au vendredi, hors jours fériés et jours non travaillés donnés."""
-    return (jour.weekday() < 5 and jour not in jours_feries(jour.year)
-            and jour not in non_travailles)
+    """Vrai du lundi au vendredi, hors jours non travaillés donnés.
+
+    Les jours fériés dépendent de la zone de l'entreprise : l'appelant les inclut."""
+    return jour.weekday() < 5 and jour not in non_travailles
 
 
 def jours_ouvres(debut: date, fin: date,

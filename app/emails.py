@@ -1,6 +1,7 @@
 """Envoi des e-mails : liens d'activation et de réinitialisation."""
 import smtplib
 import ssl
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 
 from flask import current_app, url_for
@@ -8,11 +9,14 @@ from flask import current_app, url_for
 from app.activation import (VALIDITE_INVITATION, VALIDITE_REINITIALISATION, annuler_lien,
                             generer_lien_activation)
 from app.db import entreprise_courante
+from app.plateforme import compter_envois, noter_envoi
 
 DELAI_SMTP = 15  # secondes
 
+# Aucun texte saisi par quelqu'un (nom, entreprise) dans les e-mails : un inconnu ne peut pas
+# faire partir son propre message depuis l'adresse de l'application.
 INVITATION = ("Votre compte Congés", """\
-Bonjour {nom},
+Bonjour,
 
 un compte a été créé pour vous dans l'application Congés.
 
@@ -22,7 +26,7 @@ Si vous n'attendiez pas ce message, ignorez-le.
 """)
 
 REINITIALISATION = ("Réinitialiser votre mot de passe Congés", """\
-Bonjour {nom},
+Bonjour,
 
 vous pouvez choisir un nouveau mot de passe pour l'application Congés.
 
@@ -36,11 +40,39 @@ class EnvoiImpossible(Exception):
     """L'e-mail n'a pas pu être envoyé."""
 
 
+def _maintenant() -> datetime:
+    return current_app.config.get("MAINTENANT") or datetime.now()  # MAINTENANT : tests
+
+
+def _limites_actives() -> bool:
+    """En test, les limites ne s'appliquent que si le test les demande."""
+    config = current_app.config
+    return not config["TESTING"] or bool(config.get("MAIL_LIMITES_EN_TEST"))
+
+
+def verifier_limite(destinataire: str) -> None:
+    """Lève EnvoiImpossible si trop d'e-mails sont partis depuis une heure."""
+    if not _limites_actives():
+        return
+    total, au_destinataire = compter_envois(destinataire, _maintenant() - timedelta(hours=1))
+    if (total >= current_app.config["MAIL_LIMITE_HEURE"]
+            or au_destinataire >= current_app.config["MAIL_LIMITE_DESTINATAIRE"]):
+        raise EnvoiImpossible("limite d'envoi atteinte")
+
+
 def envoyer_email(destinataire: str, sujet: str, corps: str) -> None:
     """Envoie un e-mail en texte simple ; lève EnvoiImpossible.
 
     En test, l'e-mail est seulement gardé en mémoire. Sans MAIL_UTILISATEUR (mode
-    console), il est affiché dans le terminal du serveur."""
+    console), il est affiché dans le terminal du serveur. Le nombre d'envois par heure est
+    limité ; seuls les envois réussis sont comptés."""
+    verifier_limite(destinataire)
+    _transmettre(destinataire, sujet, corps)
+    if _limites_actives():
+        noter_envoi(destinataire, _maintenant())
+
+
+def _transmettre(destinataire: str, sujet: str, corps: str) -> None:
     config = current_app.config
     if config["TESTING"]:
         current_app.extensions["emails_envoyes"].append(
@@ -95,12 +127,14 @@ def envoyer_lien(db, compte, invitation: bool) -> None:
     En cas d'échec, le lien est annulé et EnvoiImpossible est levée."""
     modele = INVITATION if invitation else REINITIALISATION
     duree = VALIDITE_INVITATION if invitation else VALIDITE_REINITIALISATION
+    # Avant de créer le lien : un envoi refusé ne doit pas annuler le lien déjà reçu.
+    verifier_limite(compte["email"])
     jeton = generer_lien_activation(db, compte["id"], duree=duree)
     sujet, corps = modele
     # Le numéro d'entreprise dans le lien dit dans quelle base chercher le jeton.
     lien = lien_absolu("routes.activation", entreprise_id=entreprise_courante(), jeton=jeton)
     try:
-        envoyer_email(compte["email"], sujet, corps.format(nom=compte["nom"], lien=lien))
+        envoyer_email(compte["email"], sujet, corps.format(lien=lien))
     except EnvoiImpossible:
         annuler_lien(db, jeton)
         raise

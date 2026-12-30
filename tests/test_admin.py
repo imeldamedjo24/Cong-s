@@ -343,3 +343,18 @@ def test_solde_initial_conserve_apres_une_erreur(admin, app):
     lecteur.champs["nom"] = "Alicia"
     admin.post(f"/admin/comptes/{identifiant(app, 'Alice')}", data=lecteur.champs)
     assert lire(app, "alice@conges.local")["solde_conges_payes"] == 20
+
+
+@pytest.mark.parametrize("url", ["/admin/comptes", "/admin/comptes/1"])
+def test_nom_nettoye_et_limite(app, client, url):
+    connecter(client, "Sophie")
+    champs = {"email": "nouveau@conges.local", "role": "salarie",
+              "solde_conges_payes": "25", "solde_rtt": "10", "actif": "on"}
+    reponse = client.post(url, data={**champs, "nom": "x" * 101})
+    assert reponse.status_code == 400
+    assert "Le nom ne doit pas dépasser 100 caractères." in reponse.get_data(as_text=True)
+    assert client.post(url, data={**champs, "nom": " Jean \r\n\t Dupont "}).status_code == 302
+    with dans_entreprise(app) as db:
+        ligne = db.execute("SELECT nom FROM utilisateurs WHERE email = ?",
+                           (champs["email"],)).fetchone()
+    assert ligne["nom"] == "Jean Dupont"

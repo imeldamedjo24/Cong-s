@@ -12,6 +12,8 @@ ROLES = {"salarie": "Salarié", "manager": "Manager", "admin": "Administrateur"}
 # Plafond : au-delà, c'est une erreur de saisie (et la page salarié dessine un rond par jour).
 SOLDE_MAXIMUM = 365
 
+LONGUEUR_NOM_MAXIMUM = 100
+
 MESSAGE_SOLDES = "Les soldes doivent être des nombres positifs, par demi-journées (ex. 12,5)."
 MESSAGE_PLAFOND = f"Les soldes ne peuvent pas dépasser {SOLDE_MAXIMUM} jours."
 
@@ -49,9 +51,12 @@ def get_compte(db, compte_id):
 
 def verifier_identite(nom: str, email: str) -> tuple[str, str]:
     """Le nom et l'e-mail normalisés ; lève RegleViolee."""
-    nom, email = nom.strip(), email.strip().lower()
+    # Sauts de ligne et espaces répétés deviennent un seul espace.
+    nom, email = " ".join(nom.split()), email.strip().lower()
     if not nom:
         raise RegleViolee("Le nom est obligatoire.")
+    if len(nom) > LONGUEUR_NOM_MAXIMUM:
+        raise RegleViolee(f"Le nom ne doit pas dépasser {LONGUEUR_NOM_MAXIMUM} caractères.")
     if not email:
         raise RegleViolee("L'e-mail est obligatoire.")
     if not email_valide(email):

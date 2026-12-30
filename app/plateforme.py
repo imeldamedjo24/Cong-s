@@ -6,7 +6,7 @@ qu'à une seule entreprise sur tout le site (contrainte UNIQUE)."""
 import os
 import shutil
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import current_app, g
 from werkzeug.security import generate_password_hash
@@ -33,11 +33,17 @@ CREATE TABLE IF NOT EXISTS annuaire (
     email TEXT PRIMARY KEY,            -- en minuscules, sans espaces autour
     entreprise_id INTEGER NOT NULL REFERENCES entreprises(id)
 );
+-- E-mails partis récemment, pour limiter les envois.
+CREATE TABLE IF NOT EXISTS envois (
+    destinataire TEXT NOT NULL,        -- en minuscules, sans espaces autour
+    moment TEXT NOT NULL
+);
 """
 
 COLONNES_REQUISES = {
     "entreprises": ["id", "nom", "cree_le", "actif"],
     "annuaire": ["email", "entreprise_id"],
+    "envois": ["destinataire", "moment"],
 }
 
 
@@ -77,7 +83,8 @@ def init_plateforme():
         dossier_entreprises = os.path.join(dossier, "entreprises")
         if os.path.isdir(dossier_entreprises) and os.listdir(dossier_entreprises):
             raise RuntimeError(MESSAGE_PLATEFORME_PERDUE)
-        _creer_demo()
+        if current_app.config["CREER_DEMO"]:
+            _creer_demo()
         return
     for entreprise_id in ids:
         if not os.path.isfile(base.chemin_base(entreprise_id)):
@@ -161,6 +168,27 @@ def supprimer_entreprise(entreprise_id: int) -> None:
         shutil.rmtree(base.dossier_entreprise(entreprise_id), ignore_errors=True)
 
 
+def liberer_inscription_abandonnee(email: str) -> None:
+    """Supprime l'espace de cette adresse s'il n'a jamais servi, pour qu'elle redevienne libre.
+
+    Jamais servi : un seul compte, administrateur, sans mot de passe, et dont le lien
+    d'activation a expiré ou n'existe pas. Une entreprise désactivée est conservée."""
+    entreprise_id = entreprise_de_l_email(email)
+    if entreprise_id is None or not entreprise_active(entreprise_id):
+        return
+    base.utiliser_entreprise(entreprise_id)
+    comptes = base.get_db().execute(
+        "SELECT role, mot_de_passe_hash, jeton_expire_le FROM utilisateurs LIMIT 2").fetchall()
+    if len(comptes) != 1:
+        return
+    compte = comptes[0]
+    expire_le = compte["jeton_expire_le"]
+    if (compte["role"] == "admin" and compte["mot_de_passe_hash"] is None
+            and (expire_le is None
+                 or expire_le <= datetime.now().isoformat(timespec="seconds"))):
+        supprimer_entreprise(entreprise_id)
+
+
 def _creer_demo():
     """Entreprise n° 1 « Démo », avec les comptes de démonstration du README.
 
@@ -189,6 +217,24 @@ def entreprise_de_l_email(email: str):
         "SELECT entreprise_id FROM annuaire WHERE email = ?", (_normaliser(email),)
     ).fetchone()
     return ligne["entreprise_id"] if ligne else None
+
+
+def compter_envois(destinataire: str, depuis: datetime) -> tuple[int, int]:
+    """Nombre d'e-mails partis après `depuis` : au total, puis vers cette adresse."""
+    ligne = get_plateforme().execute(
+        "SELECT COUNT(*), COALESCE(SUM(destinataire = ?), 0) FROM envois WHERE moment > ?",
+        (_normaliser(destinataire), depuis.isoformat(timespec="seconds")),
+    ).fetchone()
+    return ligne[0], ligne[1]
+
+
+def noter_envoi(destinataire: str, moment: datetime) -> None:
+    """Enregistre un e-mail parti, et oublie ceux de plus d'un jour."""
+    hier = (moment - timedelta(days=1)).isoformat(timespec="seconds")
+    with get_plateforme() as plateforme:
+        plateforme.execute("DELETE FROM envois WHERE moment < ?", (hier,))
+        plateforme.execute("INSERT INTO envois (destinataire, moment) VALUES (?, ?)",
+                           (_normaliser(destinataire), moment.isoformat(timespec="seconds")))
 
 
 def inscrire_email(email: str, entreprise_id: int) -> None:

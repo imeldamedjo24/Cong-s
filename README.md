@@ -39,6 +39,7 @@ Application web écrite en Python avec Flask : un salarié demande des congés, 
 
 - Depuis la page de connexion : nom de l'entreprise, votre nom, votre e-mail professionnel.
 - Vous en devenez l'administrateur et recevez un lien (valable 7 jours) pour choisir votre mot de passe. Vous créez ensuite les comptes des managers et des salariés.
+- Une inscription abandonnée ne bloque pas votre adresse : une fois le lien expiré sans mot de passe choisi, une nouvelle inscription remplace l'espace vide.
 - La connexion se fait avec le seul e-mail : l'application retrouve l'entreprise toute seule. Une adresse ne peut donc appartenir qu'à **une seule** entreprise.
 
 **Pour tous**
@@ -80,13 +81,15 @@ L'administrateur ne voit jamais les liens : l'application les envoie directement
 - Il est à **usage unique** et la base n'en garde que l'empreinte SHA-256. Un nouvel envoi annule le lien précédent.
 - **Invitation** : valable **7 jours**. **Réinitialisation** : valable **1 heure** ; l'ancien mot de passe reste valable tant que le lien n'est pas utilisé.
 - Sur la page **Mot de passe oublié**, la réponse est la même que l'adresse existe ou non. Un e-mail ne part que si le compte est actif.
+- Les e-mails commencent par « Bonjour, » et ne reprennent **aucun texte saisi** (ni nom, ni entreprise) : personne ne peut faire partir son propre message depuis l'adresse de l'application.
+- Les envois sont **limités** : 30 e-mails par heure pour tout le site, 3 par heure vers une même adresse. Au-delà, rien ne part et le lien déjà reçu reste valable.
 - Désactiver un compte, changer son e-mail ou changer son mot de passe dans « Mon compte » annule le lien en attente.
 - Si l'envoi échoue, le compte (ou l'espace de l'entreprise) est quand même créé : corrigez la configuration, puis renvoyez l'invitation ou utilisez « Mot de passe oublié ? ».
 - Tant qu'il n'est pas activé, un compte apparaît « À activer » et ne peut pas se connecter.
 
 ## Comptes de démonstration
 
-Au premier lancement, le site contient une entreprise, **« Démo »**, avec huit comptes.
+Au premier lancement, le site contient une entreprise, **« Démo »**, avec huit comptes (sauf si `CREER_DEMO` vaut `0`, ce qui est conseillé en production).
 
 | Nom    | E-mail              | Mot de passe | Rôle           |
 |--------|---------------------|--------------|----------------|
@@ -151,7 +154,7 @@ Les données sont dans le dossier `instance/`, créé au premier lancement :
 
 ```
 instance/
-  plateforme.db          liste des entreprises et annuaire e-mail → entreprise
+  plateforme.db          entreprises, annuaire e-mail → entreprise, envois récents
   entreprises/
     1/                   entreprise n° 1 (« Démo »)
       conges.db          comptes, demandes, paramètres, fermetures, types de congé
@@ -161,6 +164,8 @@ instance/
 ```
 
 **Pour remettre la démo à zéro**, arrêter l'application et supprimer le dossier `instance/` : il sera recréé avec les huit comptes et des soldes neufs. **Toutes les entreprises inscrites sont alors effacées.**
+
+Avec `CREER_DEMO=0`, aucune entreprise n'est créée au lancement : la première vient de « Créer l'espace de mon entreprise ».
 
 **Mise à jour** : si vous aviez lancé une version précédente, supprimez le dossier `instance/` avant de relancer : la structure des données a changé.
 
@@ -199,6 +204,9 @@ Ces variables ne valent que pour ce terminal : il faudra les redéfinir dans un 
 | `URL_PUBLIQUE` | adresse de l'appli, utilisée dans les liens (à définir en ligne) | adresse de la requête |
 | `MAIL_EXPEDITEUR` | expéditeur complet, ex. `Congés <adresse@gmail.com>` (Gmail envoie depuis l'adresse authentifiée) | `Congés <MAIL_UTILISATEUR>` |
 | `MAIL_SERVEUR`, `MAIL_PORT` | serveur SMTP (avec STARTTLS) | `smtp.gmail.com`, `587` |
+| `MAIL_LIMITE_HEURE` | e-mails par heure pour tout le site | `30` |
+| `MAIL_LIMITE_DESTINATAIRE` | e-mails par heure vers une même adresse | `3` |
+| `CREER_DEMO` | créer « Démo » sur un site vide (`0`, `false` ou `non` : jamais) | `1` |
 
 ## Tests
 
@@ -280,11 +288,14 @@ Toutes les règles sont vérifiées côté serveur.
 ## Sécurité
 
 - **Une base par entreprise.** Les données d'une entreprise ne sont ouvertes que par une seule fonction (`get_db`), pour l'entreprise de la personne connectée.
-- **Annuaire** : la base commune ne contient que la liste des entreprises et la correspondance e-mail → entreprise. Ni mot de passe, ni demande.
+- **Annuaire** : la base commune ne contient que la liste des entreprises, la correspondance e-mail → entreprise et, pour limiter les envois, les destinataires et heures des e-mails récents (effacés après un jour, au fil des envois). Ni mot de passe, ni demande.
 - **Session** : le cookie, signé par Flask avec la `SECRET_KEY`, porte le numéro de l'entreprise et celui de l'utilisateur.
 - **Tests d'attaque** entre deux entreprises (voir plus haut).
 - **Mots de passe** hachés ; liens d'activation à usage unique, dont seule l'empreinte est enregistrée.
 - **Liens protégés** : l'en-tête `Referrer-Policy: same-origin` évite que l'adresse d'un lien parte vers un autre site, et la page d'activation n'est pas mise en cache.
+- **E-mails** : aucun texte libre dans le sujet ni le corps, et un nombre d'envois limité par heure.
+- **Noms** : espaces et sauts de ligne réduits, 100 caractères maximum.
+- **En-tête** `X-Content-Type-Options: nosniff` sur toutes les réponses.
 - **Fichiers** vérifiés par leur extension et leurs premiers octets ; un justificatif n'est ouvert que par son auteur ou un manager de la même entreprise.
 
 > **Avant toute mise en ligne**, définissez deux variables d'environnement :
@@ -308,7 +319,8 @@ Toutes les règles sont vérifiées côté serveur.
 **Plateforme**
 
 - Pas de super-administrateur : on ne peut ni lister ni supprimer les entreprises depuis l'application.
-- **Inscriptions non limitées** et sans captcha : n'importe qui peut créer des espaces à la chaîne, et faire envoyer un e-mail à une adresse qui n'est pas la sienne.
+- **Inscriptions non limitées** et sans captcha : n'importe qui peut créer des espaces à la chaîne, et faire envoyer un e-mail (au texte fixe) à une adresse qui n'est pas la sienne.
+- Un espace abandonné n'est supprimé que si quelqu'un se réinscrit avec la même adresse, après expiration du lien.
 - Une adresse e-mail n'appartient qu'à une seule entreprise : une personne travaillant pour deux entreprises a besoin de deux adresses.
 - L'inscription (comme la gestion des comptes) révèle qu'une adresse est déjà utilisée sur le site, sans dire dans quelle entreprise.
 
@@ -323,7 +335,9 @@ Toutes les règles sont vérifiées côté serveur.
 **Sécurité**
 
 - Pas de jetons CSRF : la protection repose sur les cookies `SameSite=Lax`.
-- **Aucune limite du nombre de demandes « Mot de passe oublié »** : quelqu'un qui connaît une adresse peut lui faire envoyer des e-mails à répétition (et chaque demande annule le lien précédent).
+- La limite d'envoi est **commune** à tout le site : en l'épuisant (30 e-mails en une heure), quelqu'un peut bloquer les invitations et les réinitialisations des autres pendant une heure.
+- Quelqu'un qui connaît une adresse peut encore lui faire envoyer 3 e-mails par heure avec « Mot de passe oublié » (chaque envoi annule le lien précédent).
+- Des demandes exactement simultanées peuvent dépasser un peu ces limites.
 - La réponse à « Mot de passe oublié » est identique, mais elle est plus lente quand un e-mail part réellement.
 - Un administrateur peut remplacer l'e-mail d'un compte par le sien puis demander un lien : il reste une personne de confiance.
 - Changer ou réinitialiser un mot de passe ne déconnecte pas les sessions déjà ouvertes ; pour couper l'accès immédiatement, désactivez le compte.
@@ -334,7 +348,7 @@ Toutes les règles sont vérifiées côté serveur.
 
 PythonAnywhere héberge des applications Flask. Dans la suite, remplacez `<pseudo>` par votre nom d'utilisateur PythonAnywhere.
 
-> **Attention :** les mots de passe de démonstration sont écrits dans ce README. Une fois l'appli en ligne, n'importe qui peut les essayer : faites l'étape 7 tout de suite. De plus, **l'inscription est ouverte à tous** : avec Gmail configuré, des inconnus peuvent créer des espaces et faire partir des e-mails depuis votre adresse (voir [Limites](#limites)).
+> **Attention :** les mots de passe de démonstration sont écrits dans ce README : en ligne, gardez la démo désactivée (`CREER_DEMO` à `0`, voir l'étape 5). De plus, **l'inscription est ouverte à tous** : avec Gmail configuré, des inconnus peuvent créer des espaces et faire partir des e-mails depuis votre adresse (voir [Limites](#limites)).
 
 **1. Créer un compte** sur https://www.pythonanywhere.com, avec l'offre gratuite « Beginner ».
 
@@ -373,6 +387,7 @@ if dossier not in sys.path:
     sys.path.insert(0, dossier)
 
 os.environ["SECRET_KEY"] = "<une longue chaîne aléatoire>"
+os.environ["CREER_DEMO"] = "0"  # pas de comptes de démonstration en ligne
 os.environ["URL_PUBLIQUE"] = "https://<pseudo>.pythonanywhere.com"
 os.environ["MAIL_UTILISATEUR"] = "<adresse Gmail de l'appli>"
 os.environ["MAIL_MOT_DE_PASSE"] = "<mot de passe d'application>"
@@ -382,11 +397,13 @@ from app import create_app
 application = create_app()
 ```
 
+`CREER_DEMO = "0"` empêche la création de l'entreprise « Démo », dont les mots de passe sont publics.
+
 La clé secrète et le mot de passe d'application restent dans ce fichier, sur le serveur : ne les mettez jamais sur GitHub. Sans les deux lignes `MAIL_...`, l'appli reste en mode console (voir [Configurer l'envoi des e-mails](#configurer-lenvoi-des-e-mails-gmail)).
 
 **6. Lancer.** Dans l'onglet **Web**, activez **Force HTTPS**, cliquez sur le bouton vert **Reload**, puis ouvrez `https://<pseudo>.pythonanywhere.com`.
 
-**7. Changer les mots de passe de démonstration.** Connectez-vous avec chacun des quatre comptes qui ont un mot de passe de démonstration et changez-le dans **Mon compte**. N'oubliez pas celui de Sophie : avec son compte, n'importe qui pourrait faire envoyer des e-mails depuis votre adresse Gmail.
+**7. Créer la première entreprise.** En production, la démo est désactivée par défaut dans ce fichier WSGI : sur la page de connexion, cliquez sur **Créer l'espace de mon entreprise**. Si la démo a déjà été créée (lancement sans `CREER_DEMO`), supprimez le dossier `instance/` puis **Reload** (toutes les données en ligne sont perdues).
 
 **À savoir**
 

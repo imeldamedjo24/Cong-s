@@ -49,6 +49,10 @@ def test_parcours_complet(app, client):
     assert "<form" not in texte(reponse)
     assert [m["sujet"] for m in emails(app)] == ["Votre compte Congés"]
     assert "7 jours" in emails(app)[0]["corps"]
+    # Aucun texte libre dans l'e-mail : ni le nom, ni celui de l'entreprise.
+    contenu = emails(app)[0]["sujet"] + emails(app)[0]["corps"]
+    assert emails(app)[0]["corps"].startswith("Bonjour,\n")
+    assert "Paul" not in contenu and "Boulangerie" not in contenu
     with dans_entreprise(app, 2) as db:
         comptes = [dict(c) for c in db.execute("SELECT * FROM utilisateurs")]
         assert db.execute("SELECT COUNT(*) FROM demandes").fetchone()[0] == 0
@@ -95,6 +99,7 @@ def test_e_mail_deja_pris_rien_n_est_cree(app, client, tmp_path, email):
     ({"email": ""}, "L'e-mail est obligatoire."),
     ({"email": "pas-une-adresse"}, "Adresse e-mail invalide."),
     ({"email": "a@b.example,c@d.example"}, "Adresse e-mail invalide."),
+    ({"nom": "x" * 101}, "Le nom ne doit pas dépasser 100 caractères."),
     # Les champs sont vérifiés dans l'ordre du formulaire.
     ({"entreprise": "", "nom": "", "email": ""}, "Le nom de l'entreprise est obligatoire."),
     ({"nom": "", "email": ""}, "Le nom est obligatoire."),
@@ -201,3 +206,74 @@ def test_inscription_en_etant_connecte_a_la_demo(app, client):
     assert comptes == [("paul@martin.example", "admin")]
     with dans_entreprise(app) as db:
         assert db.execute("SELECT COUNT(*) FROM utilisateurs").fetchone()[0] == 8
+
+
+def test_espaces_et_sauts_de_ligne_du_nom_reduits(app, client):
+    assert inscrire(client, nom=" Paul \r\n\t Martin ").status_code == 200
+    with dans_entreprise(app, 2) as db:
+        assert db.execute("SELECT nom FROM utilisateurs").fetchone()[0] == "Paul Martin"
+
+
+# Inscriptions abandonnées : l'administrateur n'a jamais choisi son mot de passe.
+
+def modifier_admin(app, affectation, *valeurs):
+    with dans_entreprise(app, 2) as db, db:
+        db.execute(f"UPDATE utilisateurs SET {affectation}", valeurs)
+
+
+@pytest.mark.parametrize("expiration", ["2000-01-01T00:00:00", None])
+def test_inscription_abandonnee_l_adresse_redevient_libre(app, client, tmp_path, expiration):
+    inscrire(client)
+    jeton = None if expiration is None else "empreinte"
+    modifier_admin(app, "jeton_activation = ?, jeton_expire_le = ?", jeton, expiration)
+    reponse = inscrire(client, entreprise="Nouvelle", email=" PAUL@martin.example")
+    assert reponse.status_code == 200
+    assert "est créé" in texte(reponse)
+    ids, dossiers, adresses = etat(app, tmp_path)
+    assert (ids, dossiers) == ([1, 3], ["1", "3"])
+    assert adresses["paul@martin.example"] == 3
+
+
+@pytest.mark.parametrize("affectation", [
+    None,                                                    # lien encore valable
+    "mot_de_passe_hash = 'x', jeton_expire_le = NULL",       # compte activé
+    "role = 'salarie', jeton_expire_le = NULL",              # pas un administrateur
+])
+def test_espace_non_abandonne_conserve(app, client, tmp_path, affectation):
+    inscrire(client)
+    if affectation:
+        modifier_admin(app, affectation)
+    avant = etat(app, tmp_path)
+    reponse = inscrire(client, entreprise="Nouvelle")
+    assert reponse.status_code == 400
+    assert DEJA_PRIS in texte(reponse)
+    assert etat(app, tmp_path) == avant
+
+
+def test_espace_avec_d_autres_comptes_conserve(app, client, tmp_path):
+    inscrire(client)
+    modifier_admin(app, "jeton_expire_le = NULL")
+    with dans_entreprise(app, 2) as db, db:
+        db.execute("INSERT INTO utilisateurs (nom, email, role, solde_conges_payes, solde_rtt)"
+                   " VALUES ('Zoé', 'zoe@martin.example', 'salarie', 25, 10)")
+    avant = etat(app, tmp_path)
+    assert inscrire(client).status_code == 400
+    assert etat(app, tmp_path) == avant
+
+
+def test_espace_desactive_conserve(app, client, tmp_path):
+    inscrire(client)
+    modifier_admin(app, "jeton_expire_le = NULL")
+    with app.app_context(), get_plateforme() as plateforme:
+        plateforme.execute("UPDATE entreprises SET actif = 0 WHERE id = 2")
+    avant = etat(app, tmp_path)
+    assert inscrire(client).status_code == 400
+    assert etat(app, tmp_path) == avant
+
+
+def test_formulaire_invalide_ne_supprime_rien(app, client, tmp_path):
+    inscrire(client)
+    modifier_admin(app, "jeton_expire_le = NULL")
+    avant = etat(app, tmp_path)
+    assert inscrire(client, entreprise="").status_code == 400
+    assert etat(app, tmp_path) == avant

@@ -23,7 +23,8 @@ from app.parametres import (MESSAGE_LOGO_TROP_GROS, ajouter_fermeture, enregistr
                             supprimer_fermeture, supprimer_logo, trouver_logo,
                             verifier_nom_entreprise)
 from app.plateforme import (creer_entreprise, entreprise_active, entreprise_de_l_email,
-                            inscrire_email, supprimer_entreprise)
+                            inscrire_email, liberer_inscription_abandonnee,
+                            supprimer_entreprise)
 from app.regles import ZONES, RegleViolee, formater_jours, jours_feries
 from app import types_conge
 
@@ -47,6 +48,8 @@ MESSAGE_INVITATION_PERDUE = ("L'e-mail n'a pas pu être envoyé à {}. Utilisez 
 def en_tetes_de_securite(reponse):
     # Le jeton est dans l'adresse : elle ne doit ni partir vers un autre site, ni rester en cache.
     reponse.headers["Referrer-Policy"] = "same-origin"
+    # Le navigateur ne devine pas un autre type que celui annoncé (fichiers envoyés).
+    reponse.headers["X-Content-Type-Options"] = "nosniff"
     if request.endpoint == "routes.activation":
         reponse.headers["Cache-Control"] = "no-store"
     return reponse
@@ -161,6 +164,8 @@ def inscription():
     try:
         entreprise = verifier_nom_entreprise(saisie["entreprise"])
         nom, email = verifier_identite(saisie["nom"], saisie["email"])
+        # Une inscription jamais activée et expirée ne bloque pas son adresse.
+        liberer_inscription_abandonnee(email)
         # Vérifié avant de créer quoi que ce soit.
         if entreprise_de_l_email(email) is not None:
             raise RegleViolee(MESSAGE_DEJA_INSCRIT)

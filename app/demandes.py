@@ -5,8 +5,8 @@ from datetime import date, datetime
 
 from app.justificatifs import enregistrer
 from app.parametres import get_parametres, lister_fermetures
-from app.regles import (MESSAGE_TYPE_INDISPONIBLE, RegleViolee, chevauche, est_ouvre, formater_jours, jours_feries,
-                        verifier_dates)
+from app.regles import (MESSAGE_TYPE_INDISPONIBLE, RegleViolee, chevauche, est_ouvre,
+                        formater_jours, jours_feries, verifier_dates)
 from app.types_conge import DECOMPTES, charger
 
 

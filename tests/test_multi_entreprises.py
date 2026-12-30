@@ -304,3 +304,26 @@ def test_avertissement_cle_secrete_par_defaut(tmp_path, caplog, monkeypatch):
     create_app({"DOSSIER_DONNEES": str(tmp_path), "MAIL_UTILISATEUR": "",
                 "SECRET_KEY": "une-vraie-cle"})
     assert not any("clé secrète" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("valeur", ["0", "false", "non", " NON "])
+def test_demo_desactivee_par_l_environnement(tmp_path, monkeypatch, valeur):
+    monkeypatch.setenv("CREER_DEMO", valeur)
+    config = {"TESTING": True, "DOSSIER_DONNEES": str(tmp_path)}
+    app = create_app(config)
+    with app.app_context():
+        assert get_plateforme().execute("SELECT COUNT(*) FROM entreprises").fetchone()[0] == 0
+    assert annuaire(app) == {}
+    assert not (tmp_path / "entreprises").exists()
+    client = app.test_client()
+    assert client.get("/connexion").status_code == 200
+    reponse = client.post("/inscription", data={
+        "entreprise": "Première", "nom": "Ana", "email": "ana@premiere.example"})
+    assert reponse.status_code == 200
+    assert annuaire(create_app(config)) == {"ana@premiere.example": 1}
+
+
+def test_demo_activee_par_defaut(tmp_path, monkeypatch):
+    monkeypatch.delenv("CREER_DEMO", raising=False)
+    app = create_app({"TESTING": True, "DOSSIER_DONNEES": str(tmp_path)})
+    assert len(annuaire(app)) == 8

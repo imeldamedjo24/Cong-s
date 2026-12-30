@@ -24,6 +24,7 @@ def app(tmp_path):
         "MAIL_UTILISATEUR": "",
         "MAIL_MOT_DE_PASSE": "",
         "URL_PUBLIQUE": "",
+        "CREER_DEMO": True,
     })
 
 

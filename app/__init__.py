@@ -50,6 +50,12 @@ def create_app(config=None):
         MAIL_EXPEDITEUR=os.environ.get("MAIL_EXPEDITEUR", ""),
         # Ex. https://pseudo.pythonanywhere.com : base des liens envoyés par e-mail.
         URL_PUBLIQUE=os.environ.get("URL_PUBLIQUE", ""),
+        # E-mails par heure glissante : pour tout le site, et vers une même adresse.
+        MAIL_LIMITE_HEURE=int(os.environ.get("MAIL_LIMITE_HEURE", "30")),
+        MAIL_LIMITE_DESTINATAIRE=int(os.environ.get("MAIL_LIMITE_DESTINATAIRE", "3")),
+        # Entreprise « Démo » créée sur un site vide ; CREER_DEMO=0 en production.
+        CREER_DEMO=(os.environ.get("CREER_DEMO", "1").strip().lower()
+                    not in ("0", "false", "non")),
     )
     if config:
         app.config.update(config)

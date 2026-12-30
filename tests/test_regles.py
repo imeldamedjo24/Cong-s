@@ -108,14 +108,21 @@ def test_jours_feries_2026():
 
 
 def test_jour_ferie_en_semaine_non_compte():
-    assert jours_ouvres(date(2027, 7, 14), date(2027, 7, 14)) == 0  # un mercredi
-    assert jours_ouvres(date(2027, 5, 3), date(2027, 5, 7)) == 4  # Ascension le jeudi 6
+    feries = jours_feries(2027)
+    assert jours_ouvres(date(2027, 7, 14), date(2027, 7, 14), feries) == 0  # un mercredi
+    assert jours_ouvres(date(2027, 5, 3), date(2027, 5, 7), feries) == 4  # Ascension le 6
+
+
+def test_les_regles_ne_supposent_aucun_jour_ferie():
+    # Les jours fériés dépendent de la zone de l'entreprise : c'est l'appelant qui les donne.
+    assert jours_ouvres(date(2027, 7, 14), date(2027, 7, 14)) == 1
 
 
 def test_periode_feriee_et_week_end_refusee():
     # vendredi 1er mai 2026 -> dimanche 3 mai 2026
     with pytest.raises(RegleViolee, match="aucun jour ouvré"):
-        verifier_dates("rtt", date(2026, 5, 1), date(2026, 5, 3), date(2026, 1, 5))
+        verifier_dates("rtt", date(2026, 5, 1), date(2026, 5, 3), date(2026, 1, 5),
+                       non_travailles=jours_feries(2026))
 
 
 @pytest.mark.parametrize("apres_midi, matin, attendu", [
