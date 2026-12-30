@@ -40,6 +40,10 @@ class EnvoiImpossible(Exception):
     """L'e-mail n'a pas pu être envoyé."""
 
 
+class LimiteAtteinte(EnvoiImpossible):
+    """Envoi refusé : trop d'e-mails sont partis depuis une heure."""
+
+
 def _maintenant() -> datetime:
     return current_app.config.get("MAINTENANT") or datetime.now()  # MAINTENANT : tests
 
@@ -57,7 +61,7 @@ def verifier_limite(destinataire: str) -> None:
     total, au_destinataire = compter_envois(destinataire, _maintenant() - timedelta(hours=1))
     if (total >= current_app.config["MAIL_LIMITE_HEURE"]
             or au_destinataire >= current_app.config["MAIL_LIMITE_DESTINATAIRE"]):
-        raise EnvoiImpossible("limite d'envoi atteinte")
+        raise LimiteAtteinte("limite d'envoi atteinte")
 
 
 def envoyer_email(destinataire: str, sujet: str, corps: str) -> None:

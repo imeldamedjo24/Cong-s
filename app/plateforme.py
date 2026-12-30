@@ -14,6 +14,9 @@ from werkzeug.security import generate_password_hash
 from app import db as base
 from app.regles import RegleViolee
 
+# Âge à partir duquel un espace jamais activé, sans lien, est considéré comme abandonné.
+AGE_SANS_LIEN = timedelta(days=7)
+
 MESSAGE_EMAIL_PRIS = "Cet e-mail est déjà utilisé."
 MESSAGE_PLATEFORME_PERDUE = (
     "Le fichier plateforme.db est introuvable alors que des données d'entreprises "
@@ -172,7 +175,9 @@ def liberer_inscription_abandonnee(email: str) -> None:
     """Supprime l'espace de cette adresse s'il n'a jamais servi, pour qu'elle redevienne libre.
 
     Jamais servi : un seul compte, administrateur, sans mot de passe, et dont le lien
-    d'activation a expiré ou n'existe pas. Une entreprise désactivée est conservée."""
+    d'activation a expiré. Sans aucun lien, l'espace doit avoir plus de 7 jours : lors d'un
+    double envoi du formulaire, le premier administrateur n'en a pas encore.
+    Une entreprise désactivée est conservée."""
     entreprise_id = entreprise_de_l_email(email)
     if entreprise_id is None or not entreprise_active(entreprise_id):
         return
@@ -182,10 +187,15 @@ def liberer_inscription_abandonnee(email: str) -> None:
     if len(comptes) != 1:
         return
     compte = comptes[0]
-    expire_le = compte["jeton_expire_le"]
-    if (compte["role"] == "admin" and compte["mot_de_passe_hash"] is None
-            and (expire_le is None
-                 or expire_le <= datetime.now().isoformat(timespec="seconds"))):
+    if compte["role"] != "admin" or compte["mot_de_passe_hash"] is not None:
+        return
+    maintenant = datetime.now()
+    if compte["jeton_expire_le"] is None:
+        limite = (maintenant - AGE_SANS_LIEN).isoformat(timespec="seconds")
+        abandonne = get_entreprise(entreprise_id)["cree_le"] < limite
+    else:
+        abandonne = compte["jeton_expire_le"] <= maintenant.isoformat(timespec="seconds")
+    if abandonne:
         supprimer_entreprise(entreprise_id)
 
 

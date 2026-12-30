@@ -1,5 +1,6 @@
 """Inscription libre d'une entreprise : /inscription."""
 import html
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -10,6 +11,7 @@ from tests.conftest import connecter, dans_entreprise, emails, lien_recu
 
 SAISIE = {"entreprise": "Boulangerie Martin", "nom": "Paul Martin",
           "email": "paul@martin.example"}
+TROP_D_ENVOIS = "Trop d'e-mails envoyés en peu de temps : réessayez dans une heure."
 DEJA_PRIS = ("Cet e-mail est déjà utilisé. Connectez-vous ou utilisez "
              "« Mot de passe oublié ? ».")
 
@@ -221,11 +223,23 @@ def modifier_admin(app, affectation, *valeurs):
         db.execute(f"UPDATE utilisateurs SET {affectation}", valeurs)
 
 
-@pytest.mark.parametrize("expiration", ["2000-01-01T00:00:00", None])
-def test_inscription_abandonnee_l_adresse_redevient_libre(app, client, tmp_path, expiration):
+def vieillir(app, jours):
+    """Fait comme si l'entreprise n° 2 avait été créée il y a `jours` jours."""
+    cree_le = (datetime.now() - timedelta(days=jours)).isoformat(timespec="seconds")
+    with app.app_context(), get_plateforme() as plateforme:
+        plateforme.execute("UPDATE entreprises SET cree_le = ? WHERE id = 2", (cree_le,))
+
+
+@pytest.mark.parametrize("expiration, age", [
+    ("2000-01-01T00:00:00", 0),  # lien expiré
+    (None, 8),                   # jamais de lien, et l'espace a plus de 7 jours
+])
+def test_inscription_abandonnee_l_adresse_redevient_libre(app, client, tmp_path,
+                                                          expiration, age):
     inscrire(client)
     jeton = None if expiration is None else "empreinte"
     modifier_admin(app, "jeton_activation = ?, jeton_expire_le = ?", jeton, expiration)
+    vieillir(app, age)
     reponse = inscrire(client, entreprise="Nouvelle", email=" PAUL@martin.example")
     assert reponse.status_code == 200
     assert "est créé" in texte(reponse)
@@ -243,10 +257,22 @@ def test_espace_non_abandonne_conserve(app, client, tmp_path, affectation):
     inscrire(client)
     if affectation:
         modifier_admin(app, affectation)
+    vieillir(app, 8)
     avant = etat(app, tmp_path)
     reponse = inscrire(client, entreprise="Nouvelle")
     assert reponse.status_code == 400
     assert DEJA_PRIS in texte(reponse)
+    assert etat(app, tmp_path) == avant
+
+
+@pytest.mark.parametrize("age", [0, 6])
+def test_espace_recent_sans_lien_conserve(app, client, tmp_path, age):
+    # Pendant un double envoi du formulaire, le premier administrateur n'a pas encore de lien.
+    inscrire(client)
+    modifier_admin(app, "jeton_activation = NULL, jeton_expire_le = NULL")
+    vieillir(app, age)
+    avant = etat(app, tmp_path)
+    assert inscrire(client).status_code == 400
     assert etat(app, tmp_path) == avant
 
 
@@ -256,6 +282,7 @@ def test_espace_avec_d_autres_comptes_conserve(app, client, tmp_path):
     with dans_entreprise(app, 2) as db, db:
         db.execute("INSERT INTO utilisateurs (nom, email, role, solde_conges_payes, solde_rtt)"
                    " VALUES ('Zoé', 'zoe@martin.example', 'salarie', 25, 10)")
+    vieillir(app, 8)
     avant = etat(app, tmp_path)
     assert inscrire(client).status_code == 400
     assert etat(app, tmp_path) == avant
@@ -266,6 +293,7 @@ def test_espace_desactive_conserve(app, client, tmp_path):
     modifier_admin(app, "jeton_expire_le = NULL")
     with app.app_context(), get_plateforme() as plateforme:
         plateforme.execute("UPDATE entreprises SET actif = 0 WHERE id = 2")
+    vieillir(app, 8)
     avant = etat(app, tmp_path)
     assert inscrire(client).status_code == 400
     assert etat(app, tmp_path) == avant
@@ -274,6 +302,16 @@ def test_espace_desactive_conserve(app, client, tmp_path):
 def test_formulaire_invalide_ne_supprime_rien(app, client, tmp_path):
     inscrire(client)
     modifier_admin(app, "jeton_expire_le = NULL")
+    vieillir(app, 8)
     avant = etat(app, tmp_path)
     assert inscrire(client, entreprise="").status_code == 400
     assert etat(app, tmp_path) == avant
+
+
+def test_limite_d_envoi_atteinte_message_clair(app, client):
+    app.config.update(MAIL_LIMITES_EN_TEST=True, MAIL_LIMITE_HEURE=0)
+    page = texte(inscrire(client))
+    assert TROP_D_ENVOIS in page
+    assert "n'a pas pu" not in page
+    assert 'href="/mot-de-passe-oublie"' in page
+    assert emails(app) == []

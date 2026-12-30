@@ -39,7 +39,7 @@ Application web écrite en Python avec Flask : un salarié demande des congés, 
 
 - Depuis la page de connexion : nom de l'entreprise, votre nom, votre e-mail professionnel.
 - Vous en devenez l'administrateur et recevez un lien (valable 7 jours) pour choisir votre mot de passe. Vous créez ensuite les comptes des managers et des salariés.
-- Une inscription abandonnée ne bloque pas votre adresse : une fois le lien expiré sans mot de passe choisi, une nouvelle inscription remplace l'espace vide.
+- Une inscription abandonnée ne bloque pas votre adresse : une fois le lien expiré sans mot de passe choisi (ou 7 jours après la création si aucun lien n'a pu être envoyé), une nouvelle inscription remplace l'espace vide.
 - La connexion se fait avec le seul e-mail : l'application retrouve l'entreprise toute seule. Une adresse ne peut donc appartenir qu'à **une seule** entreprise.
 
 **Pour tous**
@@ -82,7 +82,7 @@ L'administrateur ne voit jamais les liens : l'application les envoie directement
 - **Invitation** : valable **7 jours**. **Réinitialisation** : valable **1 heure** ; l'ancien mot de passe reste valable tant que le lien n'est pas utilisé.
 - Sur la page **Mot de passe oublié**, la réponse est la même que l'adresse existe ou non. Un e-mail ne part que si le compte est actif.
 - Les e-mails commencent par « Bonjour, » et ne reprennent **aucun texte saisi** (ni nom, ni entreprise) : personne ne peut faire partir son propre message depuis l'adresse de l'application.
-- Les envois sont **limités** : 30 e-mails par heure pour tout le site, 3 par heure vers une même adresse. Au-delà, rien ne part et le lien déjà reçu reste valable.
+- Les envois sont **limités** : 30 e-mails par heure pour tout le site, 3 par heure vers une même adresse. Au-delà, rien ne part, le lien déjà reçu reste valable, et l'inscription comme la gestion des comptes invitent à réessayer dans une heure.
 - Désactiver un compte, changer son e-mail ou changer son mot de passe dans « Mon compte » annule le lien en attente.
 - Si l'envoi échoue, le compte (ou l'espace de l'entreprise) est quand même créé : corrigez la configuration, puis renvoyez l'invitation ou utilisez « Mot de passe oublié ? ».
 - Tant qu'il n'est pas activé, un compte apparaît « À activer » et ne peut pas se connecter.
@@ -320,7 +320,7 @@ Toutes les règles sont vérifiées côté serveur.
 
 - Pas de super-administrateur : on ne peut ni lister ni supprimer les entreprises depuis l'application.
 - **Inscriptions non limitées** et sans captcha : n'importe qui peut créer des espaces à la chaîne, et faire envoyer un e-mail (au texte fixe) à une adresse qui n'est pas la sienne.
-- Un espace abandonné n'est supprimé que si quelqu'un se réinscrit avec la même adresse, après expiration du lien.
+- Un espace abandonné n'est supprimé que si quelqu'un se réinscrit avec la même adresse, après expiration du lien (ou après 7 jours s'il n'y a pas de lien).
 - Une adresse e-mail n'appartient qu'à une seule entreprise : une personne travaillant pour deux entreprises a besoin de deux adresses.
 - L'inscription (comme la gestion des comptes) révèle qu'une adresse est déjà utilisée sur le site, sans dire dans quelle entreprise.
 

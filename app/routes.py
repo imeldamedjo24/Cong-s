@@ -17,7 +17,7 @@ from app.demandes import (absences_entre, annuler, autres_absents, creer_demande
                           demandes_de, demandes_en_attente, decisions_depuis,
                           demandes_traitees, get_demande, horodatage, ids_nouvelles_demandes,
                           marquer_visite, salaries_actifs, soldes)
-from app.emails import EnvoiImpossible, envoyer_lien
+from app.emails import EnvoiImpossible, LimiteAtteinte, envoyer_lien
 from app.parametres import (MESSAGE_LOGO_TROP_GROS, ajouter_fermeture, enregistrer_logo,
                             enregistrer_parametres, get_parametres, lister_fermetures,
                             supprimer_fermeture, supprimer_logo, trouver_logo,
@@ -35,6 +35,8 @@ MESSAGE_OUBLI = ("Si un compte actif correspond à cette adresse, "
                  "un e-mail vient de lui être envoyé.")
 MESSAGE_ECHEC_ENVOI = ("L'e-mail n'a pas pu être envoyé à {}. Vérifiez la configuration de "
                        "l'envoi des e-mails, puis réessayez.")
+
+MESSAGE_LIMITE = "Trop d'e-mails envoyés en peu de temps : réessayez dans une heure."
 
 MESSAGE_DEJA_INSCRIT = ("Cet e-mail est déjà utilisé. Connectez-vous ou utilisez "
                         "« Mot de passe oublié ? ».")
@@ -183,7 +185,11 @@ def inscription():
     except EnvoiImpossible as erreur:
         # L'espace est gardé : « Mot de passe oublié ? » enverra un nouveau lien.
         current_app.logger.error("Inscription : envoi impossible (%s)", erreur)
-        return render_template("inscription.html", echec=MESSAGE_INVITATION_PERDUE.format(email))
+        if isinstance(erreur, LimiteAtteinte):
+            echec = MESSAGE_LIMITE
+        else:
+            echec = MESSAGE_INVITATION_PERDUE.format(email)
+        return render_template("inscription.html", echec=echec)
     return render_template("inscription.html",
                            confirmation=MESSAGE_ESPACE_CREE.format(entreprise, email))
 
@@ -525,7 +531,10 @@ def _envoyer_lien_au_compte(compte, message_succes):
         envoyer_lien(get_db(), compte, invitation)
     except EnvoiImpossible as erreur:
         current_app.logger.error("Envoi impossible (%s)", erreur)
-        flash(MESSAGE_ECHEC_ENVOI.format(compte["email"]), "erreur")
+        if isinstance(erreur, LimiteAtteinte):
+            flash(MESSAGE_LIMITE, "erreur")
+        else:
+            flash(MESSAGE_ECHEC_ENVOI.format(compte["email"]), "erreur")
     else:
         flash(message_succes.format(compte["email"]), "succes")
 

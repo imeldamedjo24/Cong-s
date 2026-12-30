@@ -450,3 +450,21 @@ def test_plateforme_sans_table_des_envois_completee_au_demarrage(app, tmp_path):
 def test_nosniff_sur_toutes_les_reponses(client):
     for url in ("/connexion", "/static/style.css", "/page-inconnue", "/"):
         assert client.get(url).headers["X-Content-Type-Options"] == "nosniff"
+
+
+TROP_D_ENVOIS = "Trop d'e-mails envoyés en peu de temps : réessayez dans une heure."
+
+
+def test_limite_atteinte_message_clair_a_la_creation_et_au_renvoi(app, admin):
+    limiter(app, heure=0)
+    pages = [texte(admin.post("/admin/comptes", data=CHLOE, follow_redirects=True)),
+             texte(envoyer_depuis_l_admin(app, admin, "alice@conges.local"))]
+    for page in pages:
+        assert TROP_D_ENVOIS in page
+        assert "Vérifiez la configuration" not in page
+
+
+def test_limite_atteinte_oubli_reste_neutre(app, client):
+    limiter(app, heure=0)
+    page = texte(oublie(client, "alice@conges.local"))
+    assert REPONSE_OUBLI in page and TROP_D_ENVOIS not in page
