@@ -1,7 +1,9 @@
 import os
 import sqlite3
+from pathlib import Path
 
 from flask import current_app, g
+from werkzeug.routing import IntegerConverter
 
 UTILISATEURS_INITIAUX = [
     # (nom, e-mail, mot de passe de démo, rôle, solde CP, solde RTT)
@@ -15,6 +17,21 @@ UTILISATEURS_INITIAUX = [
     ("Léa", "lea@conges.local", None, "salarie", 25, 10),
     ("Thomas", "thomas@conges.local", None, "salarie", 25, 10),
 ]
+
+# Plus grand entier que SQLite sait stocker : au-delà, une requête planterait (erreur 500).
+ID_MAX = 2**63 - 1
+
+
+def id_valide(numero: int) -> bool:
+    return 0 < numero <= ID_MAX
+
+
+class ConvertisseurId(IntegerConverter):
+    """`<id:...>` dans une route : un entier de 1 à ID_MAX, sinon la page est introuvable."""
+
+    def __init__(self, url_map):
+        super().__init__(url_map, min=1, max=ID_MAX)
+
 
 MESSAGE_ANCIENNE_VERSION = ("Base de données d'une ancienne version : "
                             "supprimez le dossier instance/ puis relancez l'application.")
@@ -62,14 +79,20 @@ def entreprise_courante() -> int:
     return entreprise_id
 
 
+def chemin_base(entreprise_id: int) -> str:
+    return os.path.join(dossier_entreprise(entreprise_id), "conges.db")
+
+
 def get_db():
     """Connexion SQLite à la base de l'entreprise courante (ouverte à la demande).
 
     C'est la seule façon d'ouvrir une base d'entreprise : les données d'une entreprise
     ne peuvent donc pas se mélanger avec celles d'une autre."""
     if "db" not in g:
-        chemin = os.path.join(dossier_entreprise(entreprise_courante()), "conges.db")
-        g.db = sqlite3.connect(chemin)
+        # mode=rw : une base absente est une erreur, jamais une base vide créée en silence.
+        # Seule la création d'une entreprise crée le fichier.
+        chemin = Path(chemin_base(entreprise_courante())).absolute().as_uri()
+        g.db = sqlite3.connect(f"{chemin}?mode=rw", uri=True)
         g.db.row_factory = sqlite3.Row
     return g.db
 

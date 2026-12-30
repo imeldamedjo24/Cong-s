@@ -272,7 +272,7 @@ def nouvelle_demande():
     return redirect(url_for("routes.salarie"))
 
 
-@bp.route("/demandes/<int:id>/annuler", methods=["POST"])
+@bp.route("/demandes/<id:id>/annuler", methods=["POST"])
 @role_requis("salarie")
 def annuler_demande(id):
     try:
@@ -384,7 +384,7 @@ def calendrier():
     )
 
 
-@bp.route("/demandes/<int:id>/decider", methods=["POST"])
+@bp.route("/demandes/<id:id>/decider", methods=["POST"])
 @role_requis("manager")
 def decider_demande(id):
     if get_demande(get_db(), id) is None:
@@ -475,7 +475,7 @@ def nouveau_compte():
     return redirect(url_for("routes.admin"))
 
 
-@bp.route("/admin/comptes/<int:id>", methods=["GET", "POST"])
+@bp.route("/admin/comptes/<id:id>", methods=["GET", "POST"])
 @role_requis("admin")
 def modifier_un_compte(id):
     compte = get_compte(get_db(), id)
@@ -506,7 +506,7 @@ def modifier_un_compte(id):
     return _page_compte_admin(compte, saisie, erreur, statut)
 
 
-@bp.route("/admin/comptes/<int:id>/lien", methods=["POST"])
+@bp.route("/admin/comptes/<id:id>/lien", methods=["POST"])
 @role_requis("admin")
 def envoyer_lien_compte(id):
     compte = get_compte(get_db(), id)
@@ -522,7 +522,7 @@ def envoyer_lien_compte(id):
     return redirect(url_for("routes.modifier_un_compte", id=id))
 
 
-@bp.route("/justificatifs/<int:id>")
+@bp.route("/justificatifs/<id:id>")
 @connexion_requise
 def justificatif(id):
     demande = get_demande(get_db(), id)

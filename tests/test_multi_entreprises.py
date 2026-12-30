@@ -7,7 +7,7 @@ from werkzeug.security import generate_password_hash
 
 from app import create_app
 from app.admin import creer_compte
-from app.db import UTILISATEURS_INITIAUX, dossier_uploads, get_db
+from app.db import UTILISATEURS_INITIAUX, dossier_uploads, get_db, utiliser_entreprise
 from app.plateforme import (creer_entreprise, entreprise_de_l_email, get_entreprise,
                             get_plateforme, inscrire_email)
 from app.regles import RegleViolee
@@ -208,3 +208,89 @@ def test_lien_avec_une_entreprise_inconnue_ou_desactivee(app, admin):
 def test_justificatif_dans_le_dossier_de_l_entreprise(app, tmp_path):
     with dans_entreprise(app):
         assert dossier_uploads() == os.path.join(str(tmp_path), "entreprises", "1", "uploads")
+
+
+# --- Retours de revue ---------------------------------------------------------
+
+def test_dossier_d_entreprise_existant_refuse_et_garde_intact(app, tmp_path):
+    dossier = tmp_path / "entreprises" / "2"
+    dossier.mkdir()
+    (dossier / "a-garder.txt").write_text("important")
+    with app.app_context():
+        with pytest.raises(RuntimeError, match="existe déjà"):
+            creer_entreprise("Autre")
+        assert get_entreprise(2) is None
+        assert get_plateforme().execute("SELECT COUNT(*) FROM entreprises").fetchone()[0] == 1
+    assert (dossier / "a-garder.txt").read_text() == "important"
+    assert sorted(p.name for p in dossier.iterdir()) == ["a-garder.txt"]
+
+
+def test_plateforme_perdue_avec_des_entreprises_refusee(app, tmp_path):
+    (tmp_path / "plateforme.db").unlink()
+    base = tmp_path / "entreprises" / "1" / "conges.db"
+    contenu = base.read_bytes()
+    with pytest.raises(RuntimeError, match="ancienne version"):
+        create_app({"TESTING": True, "DOSSIER_DONNEES": str(tmp_path)})
+    assert base.read_bytes() == contenu
+    assert sorted(p.name for p in (tmp_path / "entreprises").iterdir()) == ["1"]
+
+
+@pytest.mark.parametrize("methode", ["get", "post"])
+@pytest.mark.parametrize("numero", ["99999999999999999999", "9223372036854775808", "0"])
+def test_numero_d_entreprise_hors_limites(client, methode, numero):
+    reponse = getattr(client, methode)(f"/activer/{numero}/x")
+    assert reponse.status_code == 400
+    assert reponse.headers["Cache-Control"] == "no-store"
+
+
+def test_get_entreprise_hors_limites(app):
+    with app.app_context():
+        for numero in (0, -1, 2**63, 10**20):
+            assert get_entreprise(numero) is None
+
+
+ENORME = "99999999999999999999"
+
+
+@pytest.mark.parametrize("qui, methode, url", [
+    ("Alice", "post", f"/demandes/{ENORME}/annuler"),
+    ("Marc", "post", f"/demandes/{ENORME}/decider"),
+    ("Sophie", "get", f"/admin/comptes/{ENORME}"),
+    ("Sophie", "post", f"/admin/comptes/{ENORME}"),
+    ("Sophie", "post", f"/admin/comptes/{ENORME}/lien"),
+    ("Alice", "get", f"/justificatifs/{ENORME}"),
+    ("Marc", "get", "/justificatifs/9223372036854775808"),
+])
+def test_numero_enorme_dans_l_adresse_404(client, qui, methode, url):
+    connecter(client, qui)
+    assert getattr(client, methode)(url).status_code == 404
+
+
+def test_retirer_email_ne_touche_que_son_entreprise(app):
+    from app.plateforme import retirer_email
+    autre_entreprise(app)
+    with app.app_context():
+        retirer_email("zoe@autre.example", 1)
+        assert entreprise_de_l_email("zoe@autre.example") == 2
+        retirer_email(" Zoe@Autre.example", 2)
+        assert entreprise_de_l_email("zoe@autre.example") is None
+
+
+def test_get_db_ne_cree_pas_une_base_absente(app, tmp_path):
+    (tmp_path / "entreprises" / "42").mkdir()
+    with app.app_context():
+        utiliser_entreprise(42)
+        with pytest.raises(sqlite3.OperationalError):
+            get_db().execute("SELECT 1")
+    assert list((tmp_path / "entreprises" / "42").iterdir()) == []
+
+
+def test_avertissement_cle_secrete_par_defaut(tmp_path, caplog, monkeypatch):
+    monkeypatch.delenv("SECRET_KEY", raising=False)
+    create_app({"DOSSIER_DONNEES": str(tmp_path), "MAIL_UTILISATEUR": ""})
+    assert any("clé secrète par défaut" in r.getMessage() for r in caplog.records
+               if r.levelname == "WARNING")
+    caplog.clear()
+    create_app({"DOSSIER_DONNEES": str(tmp_path), "MAIL_UTILISATEUR": "",
+                "SECRET_KEY": "une-vraie-cle"})
+    assert not any("clé secrète" in r.getMessage() for r in caplog.records)

@@ -46,6 +46,9 @@ def create_app(config=None):
         app.config["MAIL_EXPEDITEUR"] = f"Congés <{app.config['MAIL_UTILISATEUR']}>"
     app.extensions["emails_envoyes"] = []  # rempli seulement en test
     _verifier_url_publique(app)
+    if app.config["SECRET_KEY"] == "dev" and not app.config["TESTING"]:
+        app.logger.warning(
+            "SECRET_KEY : clé secrète par défaut : à changer avant toute mise en ligne.")
 
     # Derrière le proxy de PythonAnywhere, Flask ne voit que du http : on lit les
     # en-têtes du proxy pour que le lien d'activation soit bien en https.
@@ -53,6 +56,8 @@ def create_app(config=None):
 
     os.makedirs(app.config["DOSSIER_DONNEES"], exist_ok=True)
 
+    # <id:...> dans les routes : un numéro que SQLite sait lire, sinon page introuvable.
+    app.url_map.converters["id"] = db.ConvertisseurId
     app.teardown_appcontext(db.close_db)
     app.teardown_appcontext(plateforme.close_plateforme)
     app.register_blueprint(routes.bp)

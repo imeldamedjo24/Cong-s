@@ -77,7 +77,8 @@ def creer_compte(db, nom, email, role, solde_cp: float, solde_rtt: float) -> int
                 (nom, email, role, solde_cp, solde_rtt),
             )
     except Exception as erreur:
-        retirer_email(email)  # le compte n'existe pas : l'adresse redevient libre
+        # Le compte n'existe pas : l'adresse redevient libre.
+        retirer_email(email, entreprise_courante())
         if isinstance(erreur, sqlite3.IntegrityError):  # même e-mail enregistré entre-temps
             raise RegleViolee(MESSAGE_EMAIL_PRIS) from None
         raise
@@ -124,9 +125,9 @@ def modifier_compte(db, compte_id, admin_id, nom, email, role, solde_cp, solde_r
             )
     except Exception as erreur:
         if email != ancien_email:
-            retirer_email(email)
+            retirer_email(email, entreprise_courante())
         if isinstance(erreur, sqlite3.IntegrityError):
             raise RegleViolee(MESSAGE_EMAIL_PRIS) from None
         raise
     if email != ancien_email:
-        retirer_email(ancien_email)
+        retirer_email(ancien_email, entreprise_courante())

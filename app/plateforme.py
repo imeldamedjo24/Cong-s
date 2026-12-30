@@ -66,6 +66,11 @@ def init_plateforme():
     base.verifier_colonnes(plateforme, COLONNES_REQUISES, base.MESSAGE_ANCIENNE_VERSION)
     ids = [ligne["id"] for ligne in plateforme.execute("SELECT id FROM entreprises")]
     if not ids:
+        # Des dossiers d'entreprises sans plateforme : plateforme.db a été perdue ou vient
+        # d'ailleurs. On s'arrête plutôt que de recréer une démo par-dessus ces données.
+        dossier_entreprises = os.path.join(dossier, "entreprises")
+        if os.path.isdir(dossier_entreprises) and os.listdir(dossier_entreprises):
+            raise RuntimeError(base.MESSAGE_ANCIENNE_VERSION)
         _creer_demo()
         return
     for entreprise_id in ids:
@@ -75,6 +80,8 @@ def init_plateforme():
 
 def get_entreprise(entreprise_id):
     """La ligne de l'entreprise, ou None si ce numéro n'existe pas."""
+    if not base.id_valide(entreprise_id):  # un numéro énorme ferait planter SQLite
+        return None
     return get_plateforme().execute(
         "SELECT * FROM entreprises WHERE id = ?", (entreprise_id,)).fetchone()
 
@@ -87,22 +94,35 @@ def entreprise_active(entreprise_id) -> bool:
 def creer_entreprise(nom: str) -> int:
     """Crée l'entreprise, son dossier et sa base (schéma et données de base).
 
-    L'entreprise créée devient l'entreprise courante. En cas d'échec, rien ne reste :
-    ni ligne dans la plateforme, ni dossier."""
+    L'entreprise créée devient l'entreprise courante. Si son dossier existe déjà,
+    RuntimeError et rien n'est créé. En cas d'échec, ce que cet appel a créé est retiré
+    (ligne et dossier) ; un dossier qui existait avant n'est jamais touché."""
     plateforme = get_plateforme()
-    with plateforme:
-        entreprise_id = plateforme.execute(
-            "INSERT INTO entreprises (nom, cree_le) VALUES (?, ?)",
-            (nom, datetime.now().isoformat(timespec="seconds")),
-        ).lastrowid
+    entreprise_id = plateforme.execute(
+        "INSERT INTO entreprises (nom, cree_le) VALUES (?, ?)",
+        (nom, datetime.now().isoformat(timespec="seconds")),
+    ).lastrowid
     dossier = base.dossier_entreprise(entreprise_id)
     try:
-        os.makedirs(os.path.join(dossier, "uploads"), exist_ok=True)
+        os.makedirs(os.path.dirname(dossier), exist_ok=True)
+        os.mkdir(dossier)  # échoue si le dossier existe : ses fichiers ne sont pas à nous
+    except FileExistsError:
+        plateforme.rollback()  # la ligne n'a pas été enregistrée
+        raise RuntimeError(
+            f"Le dossier {dossier} existe déjà : il appartient peut-être à une autre "
+            "installation. Déplacez-le ou supprimez-le, puis réessayez.") from None
+    except OSError:
+        plateforme.rollback()
+        raise
+    plateforme.commit()
+    try:
+        os.mkdir(os.path.join(dossier, "uploads"))
+        sqlite3.connect(base.chemin_base(entreprise_id)).close()  # seul endroit qui crée la base
         base.utiliser_entreprise(entreprise_id)
         base.init_db()
     except Exception:
         base.close_db()
-        shutil.rmtree(dossier, ignore_errors=True)
+        shutil.rmtree(dossier, ignore_errors=True)  # créé par cet appel, juste au-dessus
         with plateforme:
             plateforme.execute("DELETE FROM entreprises WHERE id = ?", (entreprise_id,))
         raise
@@ -110,20 +130,25 @@ def creer_entreprise(nom: str) -> int:
 
 
 def _creer_demo():
-    """Entreprise n° 1 « Démo », avec les comptes de démonstration du README."""
-    creer_entreprise("Démo")
-    db = base.get_db()
-    entreprise_id = base.entreprise_courante()
-    for nom, email, mot_de_passe, role, solde_cp, solde_rtt in base.UTILISATEURS_INITIAUX:
-        db.execute(
-            "INSERT INTO utilisateurs"
-            " (nom, email, mot_de_passe_hash, role, solde_conges_payes, solde_rtt)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            (nom, email, generate_password_hash(mot_de_passe) if mot_de_passe else None,
-             role, solde_cp, solde_rtt),
+    """Entreprise n° 1 « Démo », avec les comptes de démonstration du README.
+
+    Les comptes sont enregistrés en une transaction, puis tout l'annuaire en une autre :
+    un arrêt brutal ne laisse pas une démo à moitié inscrite dans l'annuaire."""
+    entreprise_id = creer_entreprise("Démo")
+    with base.get_db() as db:
+        for nom, email, mot_de_passe, role, solde_cp, solde_rtt in base.UTILISATEURS_INITIAUX:
+            db.execute(
+                "INSERT INTO utilisateurs"
+                " (nom, email, mot_de_passe_hash, role, solde_conges_payes, solde_rtt)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (nom, email, generate_password_hash(mot_de_passe) if mot_de_passe else None,
+                 role, solde_cp, solde_rtt),
+            )
+    with get_plateforme() as plateforme:
+        plateforme.executemany(
+            "INSERT INTO annuaire (email, entreprise_id) VALUES (?, ?)",
+            [(_normaliser(ligne[1]), entreprise_id) for ligne in base.UTILISATEURS_INITIAUX],
         )
-        inscrire_email(email, entreprise_id)
-    db.commit()
 
 
 def entreprise_de_l_email(email: str):
@@ -146,6 +171,8 @@ def inscrire_email(email: str, entreprise_id: int) -> None:
         raise RegleViolee(MESSAGE_EMAIL_PRIS) from None
 
 
-def retirer_email(email: str) -> None:
+def retirer_email(email: str, entreprise_id: int) -> None:
+    """Libère l'adresse, seulement si elle appartient à cette entreprise."""
     with get_plateforme() as plateforme:
-        plateforme.execute("DELETE FROM annuaire WHERE email = ?", (_normaliser(email),))
+        plateforme.execute("DELETE FROM annuaire WHERE email = ? AND entreprise_id = ?",
+                           (_normaliser(email), entreprise_id))

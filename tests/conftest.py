@@ -29,7 +29,10 @@ def app(tmp_path):
 
 @contextmanager
 def dans_entreprise(app, entreprise_id=1):
-    """Contexte d'application où get_db() ouvre la base de cette entreprise (démo : 1)."""
+    """Contexte d'application où get_db() ouvre la base de cette entreprise (démo : 1).
+
+    N'envoyez pas de requête avec un client de test dans ce bloc : elle partagerait le
+    même `g` (entreprise courante et connexion) et pourrait le modifier ou le fermer."""
     with app.app_context():
         utiliser_entreprise(entreprise_id)
         yield get_db()
