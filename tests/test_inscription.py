@@ -308,10 +308,14 @@ def test_formulaire_invalide_ne_supprime_rien(app, client, tmp_path):
     assert etat(app, tmp_path) == avant
 
 
-def test_limite_d_envoi_atteinte_message_clair(app, client):
+def test_limite_d_envoi_atteinte_ne_cree_rien(app, client, tmp_path):
+    """Limite atteinte : on refuse avant de créer l'espace (ni base, ni dossier, ni adresse)."""
     app.config.update(MAIL_LIMITES_EN_TEST=True, MAIL_LIMITE_HEURE=0)
-    page = texte(inscrire(client))
+    avant = etat(app, tmp_path)
+    reponse = inscrire(client)
+    assert reponse.status_code == 400
+    page = texte(reponse)
     assert TROP_D_ENVOIS in page
     assert "n'a pas pu" not in page
-    assert 'href="/mot-de-passe-oublie"' in page
     assert emails(app) == []
+    assert etat(app, tmp_path) == avant

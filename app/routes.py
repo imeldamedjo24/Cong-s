@@ -17,7 +17,7 @@ from app.demandes import (absences_entre, annuler, autres_absents, creer_demande
                           demandes_de, demandes_en_attente, decisions_depuis,
                           demandes_traitees, get_demande, horodatage, ids_nouvelles_demandes,
                           marquer_visite, salaries_actifs, soldes)
-from app.emails import EnvoiImpossible, LimiteAtteinte, envoyer_lien
+from app.emails import EnvoiImpossible, LimiteAtteinte, envoyer_lien, verifier_limite
 from app.parametres import (MESSAGE_LOGO_TROP_GROS, ajouter_fermeture, enregistrer_logo,
                             enregistrer_parametres, get_parametres, lister_fermetures,
                             supprimer_fermeture, supprimer_logo, trouver_logo,
@@ -171,6 +171,11 @@ def inscription():
         # Vérifié avant de créer quoi que ce soit.
         if entreprise_de_l_email(email) is not None:
             raise RegleViolee(MESSAGE_DEJA_INSCRIT)
+        # Limite d'envoi vérifiée avant toute création : pas d'espace sans invitation.
+        try:
+            verifier_limite(email)
+        except LimiteAtteinte:
+            raise RegleViolee(MESSAGE_LIMITE) from None
         try:
             _creer_espace(entreprise, nom, email)
         except RegleViolee:  # l'adresse a été prise entre-temps
