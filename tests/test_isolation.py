@@ -3,9 +3,13 @@
 Deux entreprises ont des comptes et des demandes aux mêmes numéros. A est la démo, B est
 créée à côté. Tout ce qui appartient à A contient « SecretA » (ou une adresse de la démo),
 tout ce qui appartient à B contient « SecretB » : aucune page vue depuis l'une ne doit
-contenir la marque de l'autre, et aucune action ne doit toucher la base de l'autre."""
+contenir la marque de l'autre, et aucune action ne doit toucher la base de l'autre.
+
+Les données sans texte (soldes, dates, types, demandes « nouvelles ») diffèrent aussi : sans
+cela, lire la base de l'autre pour ces seules valeurs passerait inaperçu."""
 import io
 import os
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -15,6 +19,7 @@ from werkzeug.security import generate_password_hash
 from app.db import UTILISATEURS_INITIAUX, dossier_uploads, get_db
 from app.demandes import creer_demande, decider
 from app.plateforme import creer_entreprise, get_plateforme, inscrire_email
+from app.regles import TYPES
 from tests.conftest import connecter, dans_entreprise, emails, lien_recu
 
 AUJOURD_HUI = date(2026, 12, 30)
@@ -30,6 +35,71 @@ COMPTES_B = [
 ]
 
 ROLES = ["salarie", "manager", "admin"]
+
+# Demandes en mars et avril 2027 : (salarié, type, premier jour, dernier jour, fin à midi).
+# 1 et 2 se chevauchent, 3 est acceptée, 4 reste en attente, « seul » a un numéro propre.
+DEMANDES = {
+    "SecretA": {
+        1: (1, "maladie", date(2027, 3, 1), date(2027, 3, 3), False),
+        2: (2, "maladie", date(2027, 3, 2), date(2027, 3, 4), False),
+        3: (1, "conges_payes", date(2027, 3, 15), date(2027, 3, 16), False),
+        4: (1, "conges_payes", date(2027, 4, 6), date(2027, 4, 7), False),
+        "seul": (1, "maladie", date(2027, 3, 22), date(2027, 3, 23), False),
+    },
+    "SecretB": {
+        1: (1, "evenement_familial", date(2027, 3, 8), date(2027, 3, 10), True),
+        2: (2, "evenement_familial", date(2027, 3, 9), date(2027, 3, 11), False),
+        3: (1, "rtt", date(2027, 3, 18), date(2027, 3, 18), False),
+        4: (1, "conges_payes", date(2027, 4, 8), date(2027, 4, 8), False),
+        "seul": (1, "maladie", date(2027, 3, 25), date(2027, 3, 26), False),
+    },
+}
+SOLDES_B = (17.5, 7.5)  # la démo (A) a 25 et 10
+
+# Visite du manager de A postérieure à toutes les demandes : aucune n'est « nouvelle ».
+# C'est bien à la démo (n° 1, la base lue par défaut en cas d'erreur) de ne rien avoir de
+# nouveau : la date de visite vient toujours de la bonne base, seuls les numéros changent.
+VISITE_MANAGER = {"SecretA": "2999-01-01", "SecretB": "2000-01-01"}
+
+
+def _cases(jours, type_, libelle, attente=True):
+    classes = f"absence type-{type_}" + (" attente" if attente else "")
+    titre = f"{libelle}, {'en attente' if attente else 'acceptée'}"
+    return {jour: (classes, titre) for jour in jours}
+
+
+# Ce que chaque entreprise doit lire sur ses pages : soldes, calendrier, demandes.
+ATTENDU = {
+    "SecretA": {
+        "salarie": ["Congés payés 23 j", "dont 2 j en attente", "RTT 10 j",
+                    "Votre demande du 15/03–16/03 (Congés payés) a été acceptée."],
+        "admin": "CP 25 j<br>RTT 10 j",
+        "fiche": ['value="23"', 'value="10"'],
+        "manager": ["Maladie, 01/03–03/03", "Maladie, 02/03–04/03"],
+        "calendrier": {
+            "Alice SecretA": {**_cases((1, 2, 3, 22, 23), "maladie", "Maladie"),
+                              **_cases((15, 16), "conges_payes", "Congés payés", False)},
+            "Bruno SecretA": _cases((2, 3, 4), "maladie", "Maladie"),
+        },
+    },
+    "SecretB": {
+        "salarie": ["Congés payés 17,5 j", "dont 1 j en attente", "RTT 6,5 j",
+                    "Votre demande du 18/03–18/03 (RTT) a été acceptée."],
+        "admin": "CP 17,5 j<br>RTT 7,5 j",
+        "fiche": ['value="17,5"', 'value="6,5"'],
+        "manager": ["Événement familial, 08/03–10/03 (fin à midi)",
+                    "Événement familial, 09/03–11/03"],
+        "calendrier": {
+            "Bea SecretB": {
+                **_cases((8, 9), "evenement_familial", "Événement familial"),
+                10: ("absence type-evenement_familial attente demi-matin",
+                     "Événement familial, en attente, matin"),
+                **_cases((18,), "rtt", "RTT", False),
+                **_cases((25, 26), "maladie", "Maladie")},
+            "Bob SecretB": _cases((9, 10, 11), "evenement_familial", "Événement familial"),
+        },
+    },
+}
 
 
 @dataclass
@@ -52,33 +122,37 @@ class Entreprise:
 
 
 def _remplir(app, ent):
-    """Demandes n° 1 (salarié 1), 2 (salarié 2, qui chevauche la 1), 3 (déjà acceptée,
-    avec commentaire) et une demande au numéro propre à cette entreprise."""
+    """Les demandes de DEMANDES, avec un justificatif quand le type l'exige."""
     m = ent.marque
     with dans_entreprise(app, ent.id) as db:
         # Un compte que l'autre entreprise n'a pas.
         db.execute("INSERT INTO utilisateurs (id, nom, email, role, solde_conges_payes,"
                    " solde_rtt) VALUES (?, ?, ?, 'salarie', 25, 10)",
                    (ent.seul, f"Seul {m}", f"seul@{m.lower()}.example"))
+        if m == "SecretB":
+            db.execute("UPDATE utilisateurs SET solde_conges_payes = ?, solde_rtt = ?",
+                       SOLDES_B)
         db.commit()
         inscrire_email(f"seul@{m.lower()}.example", ent.id)
 
-        def demander(utilisateur, type_, debut, fin, numero):
+        for cle, (utilisateur, type_, debut, fin, fin_matin) in DEMANDES[m].items():
+            numero = ent.seul if cle == "seul" else cle
             fichier = None
-            if type_ == "maladie":
+            if TYPES[type_]["justificatif"]:
                 fichier = (f"preuve{numero}-{m}.pdf", ent.octets(numero))
-            return creer_demande(db, utilisateur, type_, date(2027, 3, debut),
-                                 date(2027, 3, fin), f"Motif{m}{numero}", fichier,
-                                 dossier_uploads(), AUJOURD_HUI)
-
-        assert demander(1, "maladie", 1, 3, 1) == 1
-        assert demander(2, "maladie", 2, 4, 2) == 2
-        assert demander(1, "conges_payes", 15, 16, 3) == 3
+            cree = creer_demande(db, utilisateur, type_, debut, fin, f"Motif{m}{numero}",
+                                 fichier, dossier_uploads(), AUJOURD_HUI,
+                                 fin_matin=fin_matin)
+            if cle == "seul":
+                db.execute("UPDATE demandes SET id = ? WHERE id = ?", (numero, cree))
+                db.commit()
+            else:
+                assert cree == numero
         decider(db, 3, True, f"Commentaire{m}", 3)
-        propre = demander(1, "maladie", 22, 23, ent.seul)
-        db.execute("UPDATE demandes SET id = ? WHERE id = ?", (ent.seul, propre))
-        # Dernière visite ancienne : bandeaux de décision et demandes « nouvelles ».
+        # Dernière visite ancienne : les salariés voient les bandeaux de décision.
         db.execute("UPDATE utilisateurs SET derniere_visite = '2000-01-01'")
+        db.execute("UPDATE utilisateurs SET derniere_visite = ? WHERE role = 'manager'",
+                   (VISITE_MANAGER[m],))
         db.commit()
 
 
@@ -161,29 +235,46 @@ def formulaire_compte(ent, **changements):
 
 def toutes_les_requetes(ent, autre, role):
     """Chaque liste et chaque route à numéro, avec le n° 1 puis avec un numéro qui
-    n'existe que dans l'autre entreprise."""
+    n'existe que dans l'autre entreprise. (méthode, adresse, données, statut attendu)"""
     mot_de_passe = ent.comptes[role][1]
-    requetes = [("get", url, None) for url in
-                ("/salarie", "/manager", CALENDRIER, "/admin", "/compte")]
+
+    def statut(salarie, manager, admin):
+        return {"salarie": salarie, "manager": manager, "admin": admin}[role]
+
+    requetes = [
+        ("get", "/salarie", None, statut(200, 403, 403)),
+        ("get", "/manager", None, statut(403, 200, 403)),
+        ("get", CALENDRIER, None, statut(403, 200, 403)),
+        ("get", "/admin", None, statut(403, 403, 200)),
+        ("get", "/compte", None, 200),
+    ]
     for numero in (1, autre.seul):
+        ici = numero == 1  # sinon le numéro n'existe pas chez soi
         requetes += [
-            ("get", f"/justificatifs/{numero}", None),
-            ("get", f"/admin/comptes/{numero}", None),
-            ("post", f"/admin/comptes/{numero}", formulaire_compte(ent)),
-            ("post", f"/admin/comptes/{numero}/lien", None),
+            ("get", f"/justificatifs/{numero}", None,
+             statut(200, 200, 403) if ici else 404),
+            ("get", f"/admin/comptes/{numero}", None,
+             statut(403, 403, 200 if ici else 404)),
+            ("post", f"/admin/comptes/{numero}", formulaire_compte(ent),
+             statut(403, 403, 302 if ici else 404)),
+            ("post", f"/admin/comptes/{numero}/lien", None,
+             statut(403, 403, 302 if ici else 404)),
             ("post", f"/demandes/{numero}/decider",
-             {"decision": "accepter", "commentaire": f"Vu {ent.marque}"}),
-            ("post", f"/demandes/{numero}/annuler", None),
+             {"decision": "accepter", "commentaire": f"Vu {ent.marque}"},
+             statut(403, 302 if ici else 404, 403)),
+            # Numéro inconnu : redirection avec un message de refus.
+            ("post", f"/demandes/{numero}/annuler", None, statut(302, 403, 403)),
         ]
     requetes += [
         ("post", "/salarie/demandes",
          {"type": "rtt", "date_debut": "2027-04-05", "date_fin": "2027-04-05",
-          "motif": f"Nouveau {ent.marque}"}),
+          "motif": f"Nouveau {ent.marque}"}, statut(302, 403, 403)),
         ("post", "/admin/comptes",
-         formulaire_compte(ent, email=f"neuf@{ent.marque.lower()}.example")),
+         formulaire_compte(ent, email=f"neuf@{ent.marque.lower()}.example"),
+         statut(403, 403, 302)),
         ("post", "/compte", {"mot_de_passe_actuel": mot_de_passe,
                              "nouveau_mot_de_passe": f"neuf-{ent.marque}",
-                             "confirmation": f"neuf-{ent.marque}"}),
+                             "confirmation": f"neuf-{ent.marque}"}, 302),
     ]
     return requetes
 
@@ -193,9 +284,9 @@ def test_aucune_route_ne_montre_ni_ne_touche_l_autre_entreprise(app, camps, role
     ent, autre = camps
     client = client_de(app, ent, role)
     avant = photo(app, autre)
-    for methode, url, donnees in toutes_les_requetes(ent, autre, role):
+    for methode, url, donnees, attendu in toutes_les_requetes(ent, autre, role):
         reponse = getattr(client, methode)(url, data=donnees)
-        assert reponse.status_code in (200, 302, 400, 403, 404), url
+        assert reponse.status_code == attendu, (methode, url)
         verifier_sans_fuite(reponse, autre)
         if reponse.status_code == 302:  # la page d'arrivée et son message
             verifier_sans_fuite(client.get(reponse.headers["Location"]), autre)
@@ -227,6 +318,56 @@ def test_chaque_page_montre_bien_les_donnees_de_son_entreprise(app, camps, role,
     verifier_sans_fuite(reponse, autre)
 
 
+def cases_d_absence(page):
+    """{nom: {jour: (classes, titre)}} pour les salariés qui ont au moins une absence."""
+    calendrier = {}
+    for nom, corps in re.findall(r'<th scope="row">(.*?)</th>(.*?)</tr>', page, re.S):
+        absences = {}
+        for jour, attributs in enumerate(re.findall(r"<td([^>]*)>", corps), start=1):
+            trouve = re.fullmatch(r' class="(absence[^"]*)" title="([^"]*)"', attributs)
+            if trouve:
+                absences[jour] = trouve.groups()
+        if absences:
+            calendrier[nom] = absences
+    return calendrier
+
+
+def test_calendrier_montre_les_absences_de_son_entreprise(app, camps):
+    ent, _ = camps
+    page = client_de(app, ent, "manager").get(CALENDRIER).get_data(as_text=True)
+    assert cases_d_absence(page) == ATTENDU[ent.marque]["calendrier"]
+
+
+@pytest.mark.parametrize("role, url, cle", [
+    ("salarie", "/salarie", "salarie"),
+    ("manager", "/manager", "manager"),
+    ("admin", "/admin", "admin"),
+    ("admin", "/admin/comptes/1", "fiche"),
+])
+def test_soldes_dates_et_types_de_son_entreprise(app, camps, role, url, cle):
+    ent, autre = camps
+    page = client_de(app, ent, role).get(url).get_data(as_text=True)
+
+    def valeurs(entreprise):
+        attendu = ATTENDU[entreprise.marque][cle]
+        return [attendu] if isinstance(attendu, str) else attendu
+
+    for valeur in valeurs(ent):
+        assert valeur in page
+    for valeur in valeurs(autre):
+        if valeur not in valeurs(ent) and cle != "fiche":
+            assert valeur not in page
+
+
+def test_badge_nouveau_selon_la_visite_de_son_manager(app, camps):
+    """Chez B toutes les demandes en attente sont nouvelles, chez A aucune."""
+    ent, _ = camps
+    page = client_de(app, ent, "manager").get("/manager").get_data(as_text=True)
+    nouvelles = 4 if ent.marque == "SecretB" else 0  # n° 1, 2, 4 et « seul »
+    assert page.count('<span class="badge">Nouveau</span>') == nouvelles
+    assert ("depuis votre dernière visite" in page) == bool(nouvelles)
+
+
 @pytest.mark.parametrize("role", ["salarie", "manager"])
 def test_justificatif_1_est_celui_de_son_entreprise(app, camps, role):
     ent, _ = camps
@@ -245,15 +386,19 @@ def test_fichiers_ranges_dans_le_dossier_de_leur_entreprise(app, tmp_path, camps
         dossier = tmp_path / "entreprises" / str(entreprise.id) / "uploads"
         return sorted(fichier.read_bytes() for fichier in dossier.iterdir())
 
+    def justificatifs(entreprise):
+        return [entreprise.octets(entreprise.seul if cle == "seul" else cle)
+                for cle, demande in DEMANDES[entreprise.marque].items()
+                if TYPES[demande[1]]["justificatif"]]
+
     avant_autre = contenus(autre)
-    assert avant_autre == sorted(autre.octets(n) for n in (1, 2, autre.seul))
+    assert avant_autre == sorted(justificatifs(autre))
     envoye = ent.octets("envoye")
     reponse = client_de(app, ent, "salarie").post("/salarie/demandes", data={
         "type": "maladie", "date_debut": "2027-05-10", "date_fin": "2027-05-10",
         "justificatif": (io.BytesIO(envoye), "arret.pdf")})
     assert reponse.status_code == 302
-    assert contenus(ent) == sorted(
-        [envoye] + [ent.octets(n) for n in (1, 2, ent.seul)])
+    assert contenus(ent) == sorted([envoye] + justificatifs(ent))
     assert contenus(autre) == avant_autre
 
 
@@ -263,6 +408,7 @@ def test_justificatif_1_refuse_a_l_admin(app, camps):
 
 
 @pytest.mark.parametrize("role, methode, url", [
+    ("salarie", "get", "/justificatifs/{}"),
     ("manager", "get", "/justificatifs/{}"),
     ("manager", "post", "/demandes/{}/decider"),
     ("admin", "get", "/admin/comptes/{}"),
@@ -361,7 +507,12 @@ def test_mot_de_passe_oublie_reste_dans_l_entreprise_de_l_adresse(app, camps,
     email = ent.comptes["salarie"][0]
     client.post("/mot-de-passe-oublie", data={"email": email})
     assert [m["destinataire"] for m in emails(app)] == [email]
-    assert f"/activer/{ent.id}/" in lien_recu(app, email)
+    lien = lien_recu(app, email)
+    assert f"/activer/{ent.id}/" in lien
+    page = app.test_client().get(lien.removeprefix("http://localhost"))
+    assert page.status_code == 200
+    assert ligne(app, ent, "utilisateurs", 1)["nom"] in page.get_data(as_text=True)
+    verifier_sans_fuite(page, autre)
     assert ligne(app, ent, "utilisateurs", 1)["jeton_activation"] is not None
     assert photo(app, autre) == avant_autre
     if connecte_chez_l_autre:
