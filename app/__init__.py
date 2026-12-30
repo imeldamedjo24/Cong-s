@@ -24,7 +24,7 @@ def create_app(config=None):
 
     # Derrière le proxy de PythonAnywhere, Flask ne voit que du http : on lit les
     # en-têtes du proxy pour que le lien d'activation soit bien en https.
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
 
     os.makedirs(app.instance_path, exist_ok=True)
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
