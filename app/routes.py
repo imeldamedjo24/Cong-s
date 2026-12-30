@@ -5,6 +5,8 @@ from datetime import date, timedelta
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
                    request, send_from_directory, session, url_for)
 
+from app.activation import (MESSAGE_LIEN_INVALIDE, activer, compte_pour_jeton,
+                            generer_lien_activation)
 from app.admin import (ROLES, creer_compte, get_compte, lire_solde, lister_comptes,
                        modifier_compte)
 from app.auth import (changer_mot_de_passe, connexion_requise, role_requis,
@@ -45,6 +47,28 @@ def connexion():
 def deconnexion():
     session.clear()
     return redirect(url_for("routes.connexion"))
+
+
+@bp.route("/activer/<jeton>", methods=["GET", "POST"])
+def activation(jeton):
+    """Page publique du lien d'activation."""
+    db = get_db()
+    erreur = None
+    if request.method == "POST":
+        try:
+            activer(db, jeton, request.form.get("nouveau_mot_de_passe", ""),
+                    request.form.get("confirmation", ""))
+        except RegleViolee as refus:
+            erreur = str(refus)
+        else:
+            session.clear()  # la session d'une autre personne ne doit pas rester ouverte
+            flash("Mot de passe enregistré. Vous pouvez vous connecter.", "succes")
+            return redirect(url_for("routes.connexion"))
+    compte = compte_pour_jeton(db, jeton)
+    return render_template(
+        "activer.html", compte=compte, jeton=jeton, erreur=erreur,
+        message_invalide=MESSAGE_LIEN_INVALIDE,
+    ), 400 if erreur or compte is None else 200
 
 
 @bp.route("/compte", methods=["GET", "POST"])
@@ -331,18 +355,25 @@ def decider_demande(id):
     return redirect(url_for("routes.manager"))
 
 
-def _page_admin(statut=200, erreur=None, saisie=None):
+def _page_admin(statut=200, erreur=None, saisie=None, lien=None):
     return render_template(
         "admin.html",
         comptes=lister_comptes(get_db()),
         roles=ROLES,
         erreur=erreur,
+        lien=lien,
         saisie=saisie or {"role": "salarie", "solde_conges_payes": "25", "solde_rtt": "10"},
     ), statut
 
 
+def _lien_activation(compte_id):
+    """Adresse complète d'un nouveau lien : affichée une fois, jamais retrouvable ensuite."""
+    jeton = generer_lien_activation(get_db(), compte_id)
+    return url_for("routes.activation", jeton=jeton, _external=True)
+
+
 def _saisie_compte():
-    """Champs communs aux deux formulaires de compte (jamais les mots de passe)."""
+    """Champs communs aux deux formulaires de compte."""
     champs = ("nom", "email", "role", "solde_conges_payes", "solde_rtt")
     return {champ: request.form.get(champ, "") for champ in champs}
 
@@ -350,6 +381,22 @@ def _saisie_compte():
 def _lire_solde_initial(texte):
     """Le solde affiché à l'ouverture du formulaire, ou None s'il n'est pas fourni."""
     return lire_solde(texte) if texte else None
+
+
+def _saisie_depuis(compte):
+    """Le formulaire de modification prérempli avec les valeurs en base."""
+    saisie = dict(compte)
+    for champ in ("solde_conges_payes", "solde_rtt"):
+        saisie[champ] = formater_jours(compte[champ]).removesuffix(" j")
+        saisie[champ + "_initial"] = saisie[champ]
+    return saisie
+
+
+def _page_compte_admin(compte, saisie, erreur=None, statut=200, lien=None):
+    return render_template(
+        "admin_compte.html", compte=compte, roles=ROLES, saisie=saisie, erreur=erreur,
+        lien=lien,
+    ), statut
 
 
 @bp.route("/admin")
@@ -363,15 +410,14 @@ def admin():
 def nouveau_compte():
     saisie = _saisie_compte()
     try:
-        creer_compte(
+        compte_id = creer_compte(
             get_db(), saisie["nom"], saisie["email"], saisie["role"],
-            request.form.get("mot_de_passe", ""),
             lire_solde(saisie["solde_conges_payes"]), lire_solde(saisie["solde_rtt"]),
         )
     except RegleViolee as erreur:
         return _page_admin(400, str(erreur), saisie)
-    flash("Compte créé.", "succes")
-    return redirect(url_for("routes.admin"))
+    # Pas de redirection : le lien ne doit s'afficher qu'ici.
+    return _page_admin(lien=_lien_activation(compte_id))
 
 
 @bp.route("/admin/comptes/<int:id>", methods=["GET", "POST"])
@@ -382,10 +428,7 @@ def modifier_un_compte(id):
         abort(404)
     erreur, statut = None, 200
     if request.method == "GET":
-        saisie = dict(compte)
-        for champ in ("solde_conges_payes", "solde_rtt"):
-            saisie[champ] = formater_jours(compte[champ]).removesuffix(" j")
-            saisie[champ + "_initial"] = saisie[champ]
+        saisie = _saisie_depuis(compte)
     else:
         saisie = _saisie_compte()
         saisie["actif"] = "actif" in request.form
@@ -397,7 +440,6 @@ def modifier_un_compte(id):
                 get_db(), id, utilisateur_courant()["id"], saisie["nom"], saisie["email"],
                 saisie["role"], lire_solde(saisie["solde_conges_payes"]),
                 lire_solde(saisie["solde_rtt"]), saisie["actif"],
-                request.form.get("nouveau_mot_de_passe", ""),
                 solde_cp_initial=_lire_solde_initial(saisie["solde_conges_payes_initial"]),
                 solde_rtt_initial=_lire_solde_initial(saisie["solde_rtt_initial"]),
             )
@@ -406,9 +448,16 @@ def modifier_un_compte(id):
         else:
             flash("Compte modifié.", "succes")
             return redirect(url_for("routes.admin"))
-    return render_template(
-        "admin_compte.html", compte=compte, roles=ROLES, saisie=saisie, erreur=erreur
-    ), statut
+    return _page_compte_admin(compte, saisie, erreur, statut)
+
+
+@bp.route("/admin/comptes/<int:id>/lien", methods=["POST"])
+@role_requis("admin")
+def generer_lien(id):
+    compte = get_compte(get_db(), id)
+    if compte is None:
+        abort(404)
+    return _page_compte_admin(compte, _saisie_depuis(compte), lien=_lien_activation(id))
 
 
 @bp.route("/justificatifs/<int:id>")

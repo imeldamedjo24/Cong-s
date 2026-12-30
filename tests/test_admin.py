@@ -33,7 +33,7 @@ def identifiant(app, nom):
 def nouveau(**champs):
     donnees = {
         "nom": "Chloé", "email": "chloe@conges.local", "role": "salarie",
-        "mot_de_passe": "chloe2026", "solde_conges_payes": "25", "solde_rtt": "10",
+        "solde_conges_payes": "25", "solde_rtt": "10",
     }
     donnees.update(champs)
     return donnees
@@ -46,7 +46,6 @@ def fiche(app, qui, /, **champs):
         "nom": compte["nom"], "email": compte["email"], "role": compte["role"],
         "solde_conges_payes": str(compte["solde_conges_payes"]),
         "solde_rtt": str(compte["solde_rtt"]), "actif": "on",
-        "nouveau_mot_de_passe": "",
     }
     donnees.update(champs)
     if donnees["actif"] is False:
@@ -112,15 +111,21 @@ def test_admin_sans_pages_de_conges(admin, url):
     assert admin.get(url).status_code == 403
 
 
-def test_creation_puis_connexion(admin, app):
+def test_creation_de_compte(admin, app):
     reponse = admin.post("/admin/comptes", data=nouveau(
         nom="  Chloé  ", email=" Chloe@Conges.local ", solde_conges_payes="12,5"))
-    assert reponse.headers["Location"] == "/admin"
-    assert "Compte créé." in admin.get("/admin").get_data(as_text=True)
+    assert reponse.status_code == 200
+    assert "Compte créé." in reponse.get_data(as_text=True)
     compte = lire(app, "chloe@conges.local")
     assert (compte["nom"], compte["solde_conges_payes"], compte["actif"]) == ("Chloé", 12.5, 1)
-    assert compte["mot_de_passe_hash"] != "chloe2026"
-    assert se_connecter(app, "chloe@conges.local", "chloe2026").headers["Location"] == "/salarie"
+    assert compte["mot_de_passe_hash"] is None
+
+
+def test_formulaires_sans_champ_mot_de_passe(admin, app):
+    assert 'type="password"' not in admin.get("/admin").get_data(as_text=True)
+    page = admin.get(f"/admin/comptes/{identifiant(app, 'Alice')}").get_data(as_text=True)
+    assert 'type="password"' not in page
+    assert "Générer un lien d'activation" in page
 
 
 def test_formulaire_creation_soldes_par_defaut(admin):
@@ -142,7 +147,6 @@ def test_formulaire_creation_soldes_par_defaut(admin):
     ({"solde_rtt": "inf"}, REFUS_SOLDES),
     ({"solde_rtt": "1000000"}, REFUS_PLAFOND),
     ({"solde_conges_payes": "365,5"}, REFUS_PLAFOND),
-    ({"mot_de_passe": "court12"}, "Le mot de passe doit contenir au moins 8 caractères."),
 ])
 def test_creation_refusee(admin, app, champs, message):
     reponse = admin.post("/admin/comptes", data=nouveau(**champs))
@@ -151,14 +155,14 @@ def test_creation_refusee(admin, app, champs, message):
     assert lire(app, "chloe@conges.local") is None
 
 
-def test_creation_refusee_garde_la_saisie_sans_le_mot_de_passe(admin):
+def test_creation_refusee_garde_la_saisie(admin):
     texte = admin.post("/admin/comptes", data=nouveau(
-        nom="", role="manager", solde_rtt="7,5", mot_de_passe="secret-saisi",
+        nom="", role="manager", solde_rtt="7,5",
     )).get_data(as_text=True)
     assert 'value="chloe@conges.local"' in texte
     assert 'value="7,5"' in texte
     assert '<option value="manager" selected>' in texte
-    assert "secret-saisi" not in texte
+    assert "lien-activation" not in texte
 
 
 def test_page_de_modification(admin, app):
@@ -166,7 +170,6 @@ def test_page_de_modification(admin, app):
     assert "<h1>Modifier le compte de Alice</h1>" in texte
     assert 'value="alice@conges.local"' in texte
     assert 'name="actif" checked' in texte
-    assert "Laisser vide pour ne pas changer" in texte
     assert "Retour à la liste" in texte
 
 
@@ -185,17 +188,11 @@ def test_soldes_modifies_visibles_cote_salarie(admin, app):
     assert "12,5 j" in texte and "3,5 j" in texte
 
 
-def test_mot_de_passe_vide_inchange(admin, app):
+def test_modification_garde_le_mot_de_passe(admin, app):
     avant = lire(app, "alice@conges.local")["mot_de_passe_hash"]
-    modifier(admin, app, "Alice", nom="Alicia")
+    modifier(admin, app, "Alice", nom="Alicia", nouveau_mot_de_passe="ignoré-2026")
     apres = lire(app, "alice@conges.local")
     assert (apres["nom"], apres["mot_de_passe_hash"]) == ("Alicia", avant)
-
-
-def test_reinitialisation_du_mot_de_passe(admin, app):
-    modifier(admin, app, "Alice", nouveau_mot_de_passe="tout-neuf-2026")
-    assert se_connecter(app, "alice@conges.local", "alice2026").status_code == 401
-    assert se_connecter(app, "alice@conges.local", "tout-neuf-2026").status_code == 302
 
 
 @pytest.mark.parametrize("champs, message", [
@@ -203,8 +200,6 @@ def test_reinitialisation_du_mot_de_passe(admin, app):
     ({"email": "Bruno@conges.local"}, "Cet e-mail est déjà utilisé."),
     ({"role": "patron"}, "Rôle inconnu."),
     ({"solde_rtt": "0,25"}, REFUS_SOLDES),
-    ({"nouveau_mot_de_passe": "court12"},
-     "Le mot de passe doit contenir au moins 8 caractères."),
 ])
 def test_modification_refusee_sans_changement(admin, app, champs, message):
     avant = lire(app, "alice@conges.local")
@@ -256,7 +251,7 @@ def test_admin_peut_changer_son_nom(admin, app):
 def test_fonctions_de_donnees(app):
     with app.app_context():
         db = get_db()
-        cle = creer_compte(db, "Dan", "dan@conges.local", "manager", "dan-2026!", 0, 0)
+        cle = creer_compte(db, "Dan", "dan@conges.local", "manager", 0, 0)
         modifier_compte(db, cle, 0, "Dan", "DAN@conges.local", "admin", 1.5, 0, True)
         assert db.execute(
             "SELECT role FROM utilisateurs WHERE id = ?", (cle,)).fetchone()[0] == "admin"

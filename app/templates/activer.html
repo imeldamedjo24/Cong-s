@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block titre %}Choisir mon mot de passe{% endblock %}
+{% block contenu %}
+<div class="carte-connexion">
+  <div class="volet">
+    <div class="avatar" aria-hidden="true">
+      <svg viewBox="0 0 64 64" width="56" height="56" fill="none" stroke="currentColor" stroke-width="2.5">
+        <circle cx="32" cy="22" r="11"/>
+        <path d="M12 54c0-11 9-19 20-19s20 8 20 19z"/>
+      </svg>
+    </div>
+    <p class="volet-titre">Bienvenue</p>
+    <p class="volet-texte">Demandez vos congés et suivez leur validation, au même endroit.</p>
+  </div>
+
+  <div class="volet-formulaire">
+    <h1>Choisir mon mot de passe</h1>
+    {% if compte %}
+      <p class="identite"><strong>{{ compte['nom'] }}</strong><br>{{ compte['email'] }}</p>
+      {% if erreur %}
+        <p class="erreur">{{ erreur }}</p>
+      {% endif %}
+      <form method="post" action="{{ url_for('routes.activation', jeton=jeton) }}" class="formulaire-connexion">
+        <label class="champ-icone">
+          <span class="libelle">Nouveau mot de passe (8 caractères minimum)</span>
+          <span class="saisie">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0zm3 4a1.5 1.5 0 0 0-1 2.6V18h2v-1.4a1.5 1.5 0 0 0-1-2.6z"/></svg>
+            <input type="password" name="nouveau_mot_de_passe" autocomplete="new-password" required>
+          </span>
+        </label>
+        <label class="champ-icone">
+          <span class="libelle">Confirmation du nouveau mot de passe</span>
+          <span class="saisie">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0zm3 4a1.5 1.5 0 0 0-1 2.6V18h2v-1.4a1.5 1.5 0 0 0-1-2.6z"/></svg>
+            <input type="password" name="confirmation" autocomplete="new-password" required>
+          </span>
+        </label>
+        <button type="submit" class="bouton-large">Enregistrer mon mot de passe</button>
+      </form>
+    {% else %}
+      <p class="erreur">{{ message_invalide }}</p>
+      <p><a href="{{ url_for('routes.connexion') }}">Aller à la page de connexion</a></p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

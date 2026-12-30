@@ -9,6 +9,11 @@ UTILISATEURS_INITIAUX = [
     ("Bruno", "bruno@conges.local", "bruno2026", "salarie", 25, 10),
     ("Marc", "marc@conges.local", "marc2026", "manager", 0, 0),
     ("Sophie", "sophie@conges.local", "sophie2026", "admin", 0, 0),
+    # Sans mot de passe : à activer par Sophie depuis la gestion des comptes.
+    ("Inès", "ines@conges.local", None, "salarie", 25, 10),
+    ("Karim", "karim@conges.local", None, "salarie", 25, 10),
+    ("Léa", "lea@conges.local", None, "salarie", 25, 10),
+    ("Thomas", "thomas@conges.local", None, "salarie", 25, 10),
 ]
 
 
@@ -16,7 +21,7 @@ UTILISATEURS_INITIAUX = [
 COLONNES_REQUISES = {
     "utilisateurs": [
         "id", "nom", "email", "mot_de_passe_hash", "role", "actif", "solde_conges_payes",
-        "solde_rtt", "derniere_visite",
+        "solde_rtt", "derniere_visite", "jeton_activation", "jeton_expire_le",
     ],
     "demandes": [
         "id", "utilisateur_id", "type", "date_debut", "date_fin", "nb_jours",
@@ -62,6 +67,7 @@ def init_db():
             "INSERT INTO utilisateurs"
             " (nom, email, mot_de_passe_hash, role, solde_conges_payes, solde_rtt)"
             " VALUES (?, ?, ?, ?, ?, ?)",
-            (nom, email, generate_password_hash(mot_de_passe), role, solde_cp, solde_rtt),
+            (nom, email, generate_password_hash(mot_de_passe) if mot_de_passe else None,
+             role, solde_cp, solde_rtt),
         )
     db.commit()

@@ -91,10 +91,10 @@ def test_pas_de_lien_hors_des_annees_acceptees(app, client):
 def test_lignes_des_salaries_actifs_triees_par_nom(app, client):
     connecter(client, "Marc")
     noms = re.findall(r'<th scope="row">(.*?)</th>', calendrier(client, "2026-01"))
-    assert noms == ["Alice", "Bruno"]
+    assert noms == ["Alice", "Bruno", "Inès", "Karim", "Léa", "Thomas"]
     executer(app, "UPDATE utilisateurs SET actif = 0 WHERE nom = 'Alice'")
     noms = re.findall(r'<th scope="row">(.*?)</th>', calendrier(client, "2026-01"))
-    assert noms == ["Bruno"]
+    assert noms == ["Bruno", "Inès", "Karim", "Léa", "Thomas"]
 
 
 def test_un_jour_par_colonne_week_ends_et_ferie(app, client):
@@ -232,7 +232,7 @@ def test_tri_des_noms_sans_tenir_compte_des_accents(app, client):
                       "WHERE nom = ?", (nom,))
     connecter(client, "Marc")
     noms = re.findall(r'<th scope="row">(.*?)</th>', calendrier(client, "2026-01"))
-    assert noms == ["Alice", "Bruno", "Élodie", "Zoé"]
+    assert noms == ["Alice", "Bruno", "Élodie", "Inès", "Karim", "Léa", "Thomas", "Zoé"]
     html = client.get("/manager").get_data(as_text=True)
     assert "Aussi absent(s) sur cette période : Élodie, Zoé</p>" in html
 

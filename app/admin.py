@@ -2,8 +2,6 @@
 import math
 import sqlite3
 
-from werkzeug.security import generate_password_hash
-
 from app.regles import RegleViolee
 
 ROLES = {"salarie": "Salarié", "manager": "Manager", "admin": "Administrateur"}
@@ -54,22 +52,16 @@ def _verifier(db, compte_id, nom, email, role, solde_cp, solde_rtt):
     return nom, email
 
 
-def _verifier_mot_de_passe(mot_de_passe):
-    if len(mot_de_passe) < 8:
-        raise RegleViolee("Le mot de passe doit contenir au moins 8 caractères.")
-
-
-def creer_compte(db, nom, email, role, mot_de_passe, solde_cp: float, solde_rtt: float) -> int:
-    """Crée un compte actif et renvoie son id ; lève RegleViolee."""
+def creer_compte(db, nom, email, role, solde_cp: float, solde_rtt: float) -> int:
+    """Crée un compte actif, sans mot de passe, et renvoie son id ; lève RegleViolee."""
     nom, email = _verifier(db, None, nom, email, role, solde_cp, solde_rtt)
-    _verifier_mot_de_passe(mot_de_passe)
     try:
         with db:
             curseur = db.execute(
                 "INSERT INTO utilisateurs"
-                " (nom, email, mot_de_passe_hash, role, solde_conges_payes, solde_rtt)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (nom, email, generate_password_hash(mot_de_passe), role, solde_cp, solde_rtt),
+                " (nom, email, role, solde_conges_payes, solde_rtt)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (nom, email, role, solde_cp, solde_rtt),
             )
     except sqlite3.IntegrityError:  # même e-mail enregistré entre-temps
         raise RegleViolee(MESSAGE_EMAIL_PRIS) from None
@@ -77,14 +69,13 @@ def creer_compte(db, nom, email, role, mot_de_passe, solde_cp: float, solde_rtt:
 
 
 def modifier_compte(db, compte_id, admin_id, nom, email, role, solde_cp, solde_rtt,
-                    actif: bool, nouveau_mot_de_passe: str = "",
+                    actif: bool,
                     solde_cp_initial: float | None = None,
                     solde_rtt_initial: float | None = None) -> None:
     """Met à jour un compte ; lève RegleViolee.
 
-    Le mot de passe reste inchangé s'il est vide. Un solde égal à sa valeur initiale
-    (celle affichée dans le formulaire) n'est pas réécrit : un débit survenu
-    entre-temps est conservé.
+    Un solde égal à sa valeur initiale (celle affichée dans le formulaire) n'est pas
+    réécrit : un débit survenu entre-temps est conservé.
     """
     compte = get_compte(db, compte_id)
     if compte is None:
@@ -94,10 +85,6 @@ def modifier_compte(db, compte_id, admin_id, nom, email, role, solde_cp, solde_r
     if compte_id == admin_id and (not actif or role != compte["role"]):
         raise RegleViolee(
             "Vous ne pouvez pas désactiver votre compte ni changer votre propre rôle.")
-    mot_de_passe_hash = compte["mot_de_passe_hash"]
-    if nouveau_mot_de_passe:
-        _verifier_mot_de_passe(nouveau_mot_de_passe)
-        mot_de_passe_hash = generate_password_hash(nouveau_mot_de_passe)
     # None : COALESCE garde alors la valeur en base.
     nouveau_cp = None if solde_cp == solde_cp_initial else solde_cp
     nouveau_rtt = None if solde_rtt == solde_rtt_initial else solde_rtt
@@ -106,8 +93,8 @@ def modifier_compte(db, compte_id, admin_id, nom, email, role, solde_cp, solde_r
             db.execute(
                 "UPDATE utilisateurs SET nom = ?, email = ?, role = ?,"
                 " solde_conges_payes = COALESCE(?, solde_conges_payes),"
-                " solde_rtt = COALESCE(?, solde_rtt), actif = ?, mot_de_passe_hash = ? WHERE id = ?",
-                (nom, email, role, nouveau_cp, nouveau_rtt, actif, mot_de_passe_hash, compte_id),
+                " solde_rtt = COALESCE(?, solde_rtt), actif = ? WHERE id = ?",
+                (nom, email, role, nouveau_cp, nouveau_rtt, actif, compte_id),
             )
     except sqlite3.IntegrityError:
         raise RegleViolee(MESSAGE_EMAIL_PRIS) from None

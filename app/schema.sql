@@ -2,12 +2,14 @@ CREATE TABLE utilisateurs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     nom TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE,
-    mot_de_passe_hash TEXT NOT NULL,
+    mot_de_passe_hash TEXT,            -- NULL tant que le compte n'est pas activé
     role TEXT NOT NULL CHECK (role IN ('salarie', 'manager', 'admin')),
     actif INTEGER NOT NULL DEFAULT 1,
     solde_conges_payes REAL NOT NULL,
     solde_rtt REAL NOT NULL,
-    derniere_visite TEXT
+    derniere_visite TEXT,
+    jeton_activation TEXT,             -- empreinte SHA-256 du lien d'activation
+    jeton_expire_le TEXT
 );
 
 CREATE TABLE demandes (

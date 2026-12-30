@@ -5,6 +5,10 @@
 {% if erreur %}
   <p class="erreur">{{ erreur }}</p>
 {% endif %}
+{% if lien %}
+  <p class="succes">Compte créé. Transmettez ce lien à la personne pour qu'elle choisisse son mot de passe.</p>
+  <section class="panneau">{% include "_lien_activation.html" %}</section>
+{% endif %}
 
 <ul class="demandes">
   {% for c in comptes %}
@@ -19,7 +23,11 @@
     {% else %}
       <p>—</p>
     {% endif %}
-    <p><span class="statut statut-{{ 'actif' if c['actif'] else 'desactive' }}">{{ 'Actif' if c['actif'] else 'Désactivé' }}</span></p>
+    <p>
+      {%- if not c['actif'] %}<span class="statut statut-desactive">Désactivé</span>
+      {%- elif c['mot_de_passe_hash'] is none %}<span class="statut statut-a_activer">À activer</span>
+      {%- else %}<span class="statut statut-actif">Actif</span>
+      {%- endif %}</p>
     <a href="{{ url_for('routes.modifier_un_compte', id=c['id']) }}" aria-label="Modifier le compte de {{ c['nom'] }}">Modifier</a>
   </li>
   {% endfor %}
@@ -43,7 +51,6 @@
       </label>
     </div>
     <div class="ligne-champs">
-      <label>Mot de passe (8 caractères minimum) <input type="password" name="mot_de_passe" autocomplete="new-password" required></label>
       <label>Solde congés payés <input type="text" inputmode="decimal" name="solde_conges_payes" value="{{ saisie['solde_conges_payes'] }}" required></label>
       <label>Solde RTT <input type="text" inputmode="decimal" name="solde_rtt" value="{{ saisie['solde_rtt'] }}" required></label>
     </div>

@@ -44,9 +44,15 @@ Application web écrite en Python avec Flask : un salarié demande des congés, 
 
 **Administrateur**
 
-- Créer un compte (salarié, manager ou administrateur).
+- Créer un compte (salarié, manager ou administrateur), **sans choisir son mot de passe** : l'application affiche un lien d'activation à transmettre à la personne.
 - Modifier le nom, l'e-mail, le rôle et les soldes d'un compte.
-- Réinitialiser un mot de passe, désactiver ou réactiver un compte.
+- Générer un nouveau lien d'activation (mot de passe oublié), désactiver ou réactiver un compte.
+
+**Activation par lien**
+
+- Le lien (`/activer/...`) ouvre la page « Choisir mon mot de passe » (8 caractères minimum).
+- Il est à **usage unique**, valable **7 jours**, et affiché une seule fois : la base n'en garde que l'empreinte SHA-256. S'il est perdu, on en génère un autre, ce qui annule le précédent.
+- Tant qu'il n'est pas activé, un compte apparaît « À activer » et ne peut pas se connecter.
 
 ## Comptes de démonstration
 
@@ -58,6 +64,17 @@ Application web écrite en Python avec Flask : un salarié demande des congés, 
 | Sophie | sophie@conges.local | sophie2026   | administratrice |
 
 Ce sont des mots de passe de démonstration, stockés hachés dans la base.
+
+Quatre autres comptes salariés n'ont **pas de mot de passe** : ils sont à activer par Sophie (« Modifier » → « Générer un lien d'activation »).
+
+| Nom    | E-mail              | Mot de passe  | Rôle     |
+|--------|---------------------|---------------|----------|
+| Inès   | ines@conges.local   | à activer     | salariée |
+| Karim  | karim@conges.local  | à activer     | salarié  |
+| Léa    | lea@conges.local    | à activer     | salariée |
+| Thomas | thomas@conges.local | à activer     | salarié  |
+
+En local, ouvrez le lien sur le même ordinateur, de préférence dans une fenêtre privée.
 
 ## Installation
 
@@ -91,7 +108,7 @@ flask --app app run --debug
 
 Puis ouvrir http://127.0.0.1:5000 dans le navigateur et se connecter avec l'un des comptes de démonstration. L'option `--debug` sert uniquement à développer sur son ordinateur.
 
-Les données (base SQLite et justificatifs) sont dans le dossier `instance/`, créé au premier lancement. **Pour remettre la démo à zéro**, arrêter l'application et supprimer le dossier `instance/` : il sera recréé avec les quatre comptes et des soldes neufs.
+Les données (base SQLite et justificatifs) sont dans le dossier `instance/`, créé au premier lancement. **Pour remettre la démo à zéro**, arrêter l'application et supprimer le dossier `instance/` : il sera recréé avec les huit comptes et des soldes neufs.
 
 **Mise à jour** : si vous aviez lancé une version précédente, supprimez le dossier `instance/` : la structure de la base a changé.
 
@@ -112,13 +129,14 @@ app/
   justificatifs.py     contrôle (extension, signature, taille) et enregistrement des fichiers
   demandes.py          accès aux données : demandes, soldes, annulation, décision
   admin.py             gestion des comptes : données et validations
+  activation.py        liens d'activation : création, vérification, choix du mot de passe
   auth.py              connexion, mot de passe, utilisateur courant, contrôle des rôles
-  routes.py            les pages (connexion, mon compte, salarié, manager, calendrier, admin)
+  routes.py            les pages (connexion, mon compte, salarié, manager, calendrier, admin, activation)
   templates/           pages HTML (Jinja) : connexion, compte, salarie, manager,
-                       calendrier, admin, admin_compte, erreur, base
+                       calendrier, admin, admin_compte, activer, erreur, base
   static/              style.css et formulaire.js (affiche le champ justificatif)
 tests/                 tests pytest, un fichier par domaine (dont test_admin.py,
-                       test_compte.py et test_calendrier.py)
+                       test_compte.py, test_activation.py et test_calendrier.py)
 docs/captures/         captures d'écran de ce README
 wsgi.py                point d'entrée pour un serveur de production
 requirements.txt       flask, pytest
@@ -153,7 +171,7 @@ Toutes les règles sont vérifiées côté serveur.
 
 ## Choix de conception
 
-- Pages générées par le serveur (Jinja), avec un tout petit JavaScript seulement pour afficher le champ justificatif. Pas de framework front.
+- Pages générées par le serveur (Jinja), avec un tout petit JavaScript seulement pour afficher le champ justificatif et copier le lien d'activation. Pas de framework front.
 - Les jours **en attente sont réservés** dans le calcul du solde disponible.
 - Les jours fériés sont calculés en Python, sans bibliothèque supplémentaire.
 - Le manager peut accepter une demande dont la date de début est passée pendant l'attente : la règle sur les dates passées ne s'applique qu'à l'envoi.
@@ -163,7 +181,7 @@ Toutes les règles sont vérifiées côté serveur.
 ## Limites
 
 - Pas d'envoi d'e-mails : les nouveautés ne s'affichent que dans l'application.
-- Pas de « mot de passe oublié » : c'est l'administrateur qui réinitialise le mot de passe.
+- Pas de « mot de passe oublié » en libre-service : l'administrateur génère un nouveau lien d'activation et le transmet lui-même. L'ancien mot de passe reste valable tant que le lien n'est pas utilisé.
 - Les types de congé sont définis dans le code.
 - Une même journée ne peut pas être partagée entre deux demandes (par exemple le matin en RTT et l'après-midi en congés payés).
 - Avant de changer le rôle d'un salarié, traitez ses demandes en attente : un manager ne peut plus annuler ses propres demandes depuis l'écran salarié.
@@ -225,7 +243,7 @@ La clé secrète reste dans ce fichier, sur le serveur : ne la mettez jamais sur
 
 **6. Lancer.** Dans l'onglet **Web**, activez **Force HTTPS**, cliquez sur le bouton vert **Reload**, puis ouvrez `https://<pseudo>.pythonanywhere.com`.
 
-**7. Changer les mots de passe de démonstration.** Connectez-vous avec chacun des quatre comptes et changez son mot de passe dans **Mon compte** (ou connectez-vous avec Sophie et réinitialisez les autres depuis « Gestion des comptes »). N'oubliez pas celui de Sophie.
+**7. Changer les mots de passe de démonstration.** Connectez-vous avec chacun des quatre comptes qui ont un mot de passe de démonstration et changez-le dans **Mon compte** (ou connectez-vous avec Sophie et générez un lien d'activation pour les autres depuis « Gestion des comptes »). N'oubliez pas celui de Sophie.
 
 **À savoir**
 

@@ -348,6 +348,10 @@ label { display: grid; gap: 0.2rem; font-weight: 600; font-size: 0.85rem; color:
 .ligne-compte p { margin: 0; }
 .statut-actif { background: #d9f3e8; color: #0b5c40; }
 .statut-desactive { background: #e6e9ef; color: #4f5868; }
+.statut-a_activer { background: #e9e3ff; color: #43309c; }
+.lien-activation { display: grid; gap: 0.3rem; margin-bottom: 1rem; }
+.ligne-lien { display: flex; flex-wrap: wrap; gap: 0.8rem; }
+.ligne-lien input { flex: 1 1 16rem; width: auto; }
 
 /* ---------- Calendrier de l'équipe ---------- */
 
