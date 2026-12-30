@@ -1,5 +1,6 @@
 """Envoi des liens par e-mail et « Mot de passe oublié »."""
 import html
+import re
 import smtplib
 from datetime import datetime, timedelta
 
@@ -78,8 +79,9 @@ def test_l_admin_ne_voit_jamais_le_lien(app, admin):
     pages.append(envoyer_depuis_l_admin(app, admin, "chloe@conges.local"))
     pages.append(envoyer_depuis_l_admin(app, admin, "alice@conges.local"))
     pages.append(admin.get("/admin"))
+    assert len(emails(app)) == 3
     for message in emails(app):
-        jeton = chemin(lien_recu(app, message["destinataire"])).rsplit("/", 1)[1]
+        jeton = re.search(r"/activer/([\w-]+)", message["corps"])[1]
         for page in pages:
             assert jeton not in texte(page)
             assert "/activer/" not in texte(page)
@@ -197,12 +199,6 @@ class FauxSMTP:
     def __init__(self, serveur, port, timeout):
         self.journal[:] = [("connexion", serveur, port, timeout)]
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *erreur):
-        return False
-
     def starttls(self, context):
         self.journal.append(("starttls", context.check_hostname))
 
@@ -211,6 +207,12 @@ class FauxSMTP:
 
     def send_message(self, message):
         self.journal.append(("envoi", message))
+
+    def quit(self):
+        self.journal.append(("fin",))
+
+    def close(self):
+        pass
 
 
 def configurer_smtp(app, monkeypatch, classe):
@@ -224,7 +226,8 @@ def test_envoi_smtp(app, monkeypatch):
     configurer_smtp(app, monkeypatch, FauxSMTP)
     with app.app_context():
         envoyer_email("chloe@conges.local", "Objet é", "Bonjour Chloé")
-    connexion, tls, login, (_, message) = FauxSMTP.journal
+    connexion, tls, login, (_, message), fin = FauxSMTP.journal
+    assert fin == ("fin",)
     assert connexion == ("connexion", "smtp.gmail.com", 587, 15)
     assert tls == ("starttls", True)  # le certificat du serveur est vérifié
     assert login == ("login", "appli@example.org", "secret-application")
@@ -272,3 +275,66 @@ def test_echec_oubli_ne_revele_rien(app, client, monkeypatch, caplog):
     assert REPONSE_OUBLI in texte(reponse) and "n'a pas pu" not in texte(reponse)
     assert "réseau coupé" in caplog.text and "/activer/" not in caplog.text
     assert lire(app, "alice@conges.local")["jeton_activation"] is None
+
+
+class FermetureEnPanne(FauxSMTP):
+    def quit(self):
+        raise smtplib.SMTPResponseException(451, b"erreur a la fermeture")
+
+
+def test_erreur_a_la_fermeture_apres_envoi_garde_le_lien(app, admin, monkeypatch):
+    configurer_smtp(app, monkeypatch, FermetureEnPanne)
+    page = texte(envoyer_depuis_l_admin(app, admin, "ines@conges.local"))
+    assert "Invitation envoyée à ines@conges.local." in page
+    assert lire(app, "ines@conges.local")["jeton_activation"] is not None
+
+
+@pytest.mark.parametrize("destinataire", [
+    "a@example.org\r\nBcc: b@example.org", "a@example.org\nb@example.org"])
+def test_destinataire_avec_saut_de_ligne(app, monkeypatch, destinataire):
+    configurer_smtp(app, monkeypatch, FauxSMTP)
+    FauxSMTP.journal.clear()
+    with app.app_context(), pytest.raises(EnvoiImpossible):
+        envoyer_email(destinataire, "Objet", "Corps")
+    assert FauxSMTP.journal == []
+
+
+@pytest.mark.parametrize("email", [
+    "a@example.org,b@example.org", "a@example.org; b@example.org", "<a@example.org>",
+    "a b@example.org", "sans-arobase", "a@@example.org", "a@example.org\nb"])
+def test_adresse_invalide_refusee_a_la_creation(app, admin, email):
+    reponse = admin.post("/admin/comptes", data={**CHLOE, "email": email})
+    assert reponse.status_code == 400
+    assert "Adresse e-mail invalide." in texte(reponse)
+    assert emails(app) == []
+
+
+def test_oubli_adresse_invalide_meme_reponse_sans_envoi(app, client):
+    # Même une adresse invalide déjà enregistrée ne reçoit rien.
+    with app.app_context():
+        db = get_db()
+        db.execute("UPDATE utilisateurs SET email = 'a@x.org,b@x.org'"
+                   " WHERE email = 'alice@conges.local'")
+        db.commit()
+    reponse = oublie(client, "a@x.org,b@x.org")
+    assert reponse.status_code == 200 and REPONSE_OUBLI in texte(reponse)
+    assert emails(app) == []
+
+
+@pytest.mark.parametrize("utilisateur, url, attendus", [
+    ("", "", []),
+    ("", "http://exemple.org", ["https://"]),
+    ("appli@example.org", "", ["URL_PUBLIQUE"]),
+    ("appli@example.org", "https://pseudo.pythonanywhere.com/", []),
+    ("appli@example.org", "http://localhost:5000", ["https://"]),
+])
+def test_avertissements_de_configuration(tmp_path, caplog, utilisateur, url, attendus):
+    config = create_app({
+        "TESTING": True, "DATABASE": str(tmp_path / "t.db"),
+        "UPLOAD_FOLDER": str(tmp_path / "u"),
+        "MAIL_UTILISATEUR": utilisateur, "URL_PUBLIQUE": url}).config
+    assert config["URL_PUBLIQUE"] == url.rstrip("/")
+    messages = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(messages) == len(attendus)
+    for message, attendu in zip(messages, attendus):
+        assert attendu in message

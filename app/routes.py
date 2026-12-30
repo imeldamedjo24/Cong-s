@@ -6,8 +6,8 @@ from flask import (Blueprint, abort, current_app, flash, redirect, render_templa
                    send_from_directory, session, url_for)
 
 from app.activation import MESSAGE_LIEN_INVALIDE, activer, compte_pour_jeton
-from app.admin import (ROLES, creer_compte, get_compte, lire_solde, lister_comptes,
-                       modifier_compte)
+from app.admin import (ROLES, creer_compte, email_valide, get_compte, lire_solde,
+                       lister_comptes, modifier_compte)
 from app.auth import (changer_mot_de_passe, connexion_requise, role_requis,
                       utilisateur_courant, verifier_identifiants)
 from app.db import get_db
@@ -91,10 +91,12 @@ def mot_de_passe_oublie():
     if request.method == "GET":
         return render_template("mot_de_passe_oublie.html", message=None)
     db = get_db()
-    compte = db.execute(
-        "SELECT * FROM utilisateurs WHERE email = ? AND actif = 1",
-        (request.form.get("email", "").strip().lower(),),
-    ).fetchone()
+    email = request.form.get("email", "").strip().lower()
+    compte = None
+    if email_valide(email):
+        compte = db.execute(
+            "SELECT * FROM utilisateurs WHERE email = ? AND actif = 1", (email,)
+        ).fetchone()
     # La durée de la réponse diffère encore (envoi réel seulement si le compte existe) :
     # limite acceptée pour cette appli de démonstration.
     if compte is not None:

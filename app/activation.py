@@ -11,7 +11,8 @@ from app.regles import RegleViolee
 VALIDITE_INVITATION = timedelta(days=7)
 VALIDITE_REINITIALISATION = timedelta(hours=1)
 MESSAGE_LIEN_INVALIDE = (
-    "Ce lien n'est plus valide. Demandez-en un nouveau à votre administrateur.")
+    "Ce lien n'est plus valide. Utilisez « Mot de passe oublié ? » "
+    "ou demandez-en un nouveau à votre administrateur.")
 
 
 def _empreinte(jeton: str) -> str:

@@ -56,15 +56,26 @@ def envoyer_email(destinataire: str, sujet: str, corps: str) -> None:
         message["To"] = destinataire
         message["Subject"] = sujet
         message.set_content(corps)
-        with smtplib.SMTP(config["MAIL_SERVEUR"], config["MAIL_PORT"],
-                          timeout=DELAI_SMTP) as smtp:
+        smtp = smtplib.SMTP(config["MAIL_SERVEUR"], config["MAIL_PORT"], timeout=DELAI_SMTP)
+        try:
             # Le contexte par défaut vérifie le certificat du serveur.
             smtp.starttls(context=ssl.create_default_context())
             smtp.login(config["MAIL_UTILISATEUR"], config["MAIL_MOT_DE_PASSE"])
             smtp.send_message(message)
+        finally:
+            _fermer(smtp)
     # SMTPException hérite d'OSError ; ValueError : adresse ou mot de passe mal formé.
     except (OSError, ValueError) as erreur:
         raise EnvoiImpossible(str(erreur)) from erreur
+
+
+def _fermer(smtp) -> None:
+    """Termine la session. Une erreur ici ne change rien au sort de l'e-mail : un lien
+    déjà parti ne doit pas être annulé."""
+    try:
+        smtp.quit()
+    except OSError:  # SMTPException comprise
+        smtp.close()
 
 
 def lien_absolu(endpoint: str, **valeurs) -> str:

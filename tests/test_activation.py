@@ -10,7 +10,8 @@ from app.regles import RegleViolee
 from tests.conftest import connecter, emails, lien_recu
 
 INVALIDE = ("Ce lien n&#39;est plus valide. "
-            "Demandez-en un nouveau à votre administrateur.")
+            "Utilisez « Mot de passe oublié ? » ou demandez-en un nouveau "
+            "à votre administrateur.")
 SECRET = "mon-secret-2026"
 
 

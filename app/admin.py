@@ -1,5 +1,6 @@
 """Gestion des comptes par l'administrateur : données et validations."""
 import math
+import re
 import sqlite3
 
 from app.regles import RegleViolee
@@ -12,6 +13,13 @@ SOLDE_MAXIMUM = 365
 MESSAGE_SOLDES = "Les soldes doivent être des nombres positifs, par demi-journées (ex. 12,5)."
 MESSAGE_PLAFOND = f"Les soldes ne peuvent pas dépasser {SOLDE_MAXIMUM} jours."
 MESSAGE_EMAIL_PRIS = "Cet e-mail est déjà utilisé."
+
+# Une seule adresse : ni espace, ni séparateur, qui désigneraient plusieurs destinataires.
+FORMAT_EMAIL = re.compile(r"[^@\s,;<>]+@[^@\s,;<>]+")
+
+
+def email_valide(email: str) -> bool:
+    return FORMAT_EMAIL.fullmatch(email) is not None
 
 
 def lire_solde(texte: str) -> float:
@@ -37,6 +45,8 @@ def _verifier(db, compte_id, nom, email, role, solde_cp, solde_rtt):
         raise RegleViolee("Le nom est obligatoire.")
     if not email:
         raise RegleViolee("L'e-mail est obligatoire.")
+    if not email_valide(email):
+        raise RegleViolee("Adresse e-mail invalide.")
     autre = db.execute(
         "SELECT 1 FROM utilisateurs WHERE email = ? AND id IS NOT ?", (email, compte_id)
     ).fetchone()

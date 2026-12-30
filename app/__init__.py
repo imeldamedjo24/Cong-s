@@ -10,6 +10,19 @@ from app.auth import utilisateur_courant
 TAILLE_MAX_REQUETE = 16 * 1024 * 1024  # 16 Mo
 
 
+def _verifier_url_publique(app):
+    """Normalise URL_PUBLIQUE et signale une configuration douteuse (sans bloquer)."""
+    url = app.config["URL_PUBLIQUE"].rstrip("/")
+    app.config["URL_PUBLIQUE"] = url
+    if url and not url.startswith("https://"):
+        app.logger.warning(
+            "URL_PUBLIQUE ne commence pas par https:// : à réserver à un usage local.")
+    elif not url and app.config["MAIL_UTILISATEUR"]:
+        app.logger.warning(
+            "URL_PUBLIQUE n'est pas définie : les liens envoyés par e-mail suivront "
+            "l'adresse de la requête. Définissez-la pour une appli en ligne.")
+
+
 def create_app(config=None):
     app = Flask(__name__, instance_relative_config=True)
     app.config.from_mapping(
@@ -32,6 +45,7 @@ def create_app(config=None):
     if not app.config["MAIL_EXPEDITEUR"]:
         app.config["MAIL_EXPEDITEUR"] = f"Congés <{app.config['MAIL_UTILISATEUR']}>"
     app.extensions["emails_envoyes"] = []  # rempli seulement en test
+    _verifier_url_publique(app)
 
     # Derrière le proxy de PythonAnywhere, Flask ne voit que du http : on lit les
     # en-têtes du proxy pour que le lien d'activation soit bien en https.

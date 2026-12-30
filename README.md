@@ -72,7 +72,7 @@ L'administrateur ne voit jamais les liens : l'application les envoie directement
 
 Ce sont des mots de passe de démonstration, stockés hachés dans la base.
 
-Quatre autres comptes salariés n'ont **pas de mot de passe** : ils sont Sophie leur envoie l'invitation (« Modifier » → « Renvoyer l'invitation »).
+Quatre autres comptes salariés n'ont **pas de mot de passe** : ils sont à activer : Sophie leur envoie l'invitation (« Modifier » → « Renvoyer l'invitation »).
 
 | Nom    | E-mail              | Mot de passe  | Rôle     |
 |--------|---------------------|---------------|----------|
@@ -131,7 +131,7 @@ Tant que `MAIL_UTILISATEUR` n'est pas défini, **rien n'est envoyé** : chaque e
 
 **2. Activer la validation en deux étapes** sur ce compte : https://myaccount.google.com → **Sécurité**.
 
-**3. Créer un mot de passe d'application** : https://myaccount.google.com → **Sécurité** → **Mots de passe des applications**. Le menu peut changer de place : tapez « mots de passe des applications » dans la recherche du compte Google. Google affiche un code de 16 lettres : copiez-le (vous pouvez retirer les espaces). Ce n'est pas le mot de passe du compte.
+**3. Créer un mot de passe d'application** : https://myaccount.google.com → **Sécurité** → **Mots de passe des applications**. Le menu peut changer de place : tapez « mots de passe des applications » dans la recherche du compte Google, ou ouvrez directement https://myaccount.google.com/apppasswords. Google affiche un code de 16 lettres : copiez-le (vous pouvez retirer les espaces). Ce n'est pas le mot de passe du compte.
 
 **4. En local (PowerShell)**, dans le terminal qui lance l'application :
 
@@ -152,7 +152,7 @@ Ces variables ne valent que pour ce terminal : il faudra les redéfinir dans un 
 | `MAIL_UTILISATEUR` | adresse Gmail qui envoie | vide (mode console) |
 | `MAIL_MOT_DE_PASSE` | mot de passe d'application | vide |
 | `URL_PUBLIQUE` | adresse de l'appli, utilisée dans les liens (à définir en ligne) | adresse de la requête |
-| `MAIL_EXPEDITEUR` | nom affiché comme expéditeur | `Congés <MAIL_UTILISATEUR>` |
+| `MAIL_EXPEDITEUR` | expéditeur complet, ex. `Congés <adresse@gmail.com>` (Gmail envoie depuis l'adresse authentifiée) | `Congés <MAIL_UTILISATEUR>` |
 | `MAIL_SERVEUR`, `MAIL_PORT` | serveur SMTP (avec STARTTLS) | `smtp.gmail.com`, `587` |
 
 ## Tests
