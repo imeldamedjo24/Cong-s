@@ -62,7 +62,8 @@ def changer_mot_de_passe(db, utilisateur_id: int, actuel: str, nouveau: str,
     verifier_nouveau_mot_de_passe(nouveau, confirmation)
     with db:
         db.execute(
-            "UPDATE utilisateurs SET mot_de_passe_hash = ? WHERE id = ?",
+            "UPDATE utilisateurs SET mot_de_passe_hash = ?,"
+            " jeton_activation = NULL, jeton_expire_le = NULL WHERE id = ?",
             (generate_password_hash(nouveau), utilisateur_id),
         )
 

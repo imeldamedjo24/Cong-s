@@ -52,6 +52,8 @@ Application web écrite en Python avec Flask : un salarié demande des congés, 
 
 - Le lien (`/activer/...`) ouvre la page « Choisir mon mot de passe » (8 caractères minimum).
 - Il est à **usage unique**, valable **7 jours**, et affiché une seule fois : la base n'en garde que l'empreinte SHA-256. S'il est perdu, on en génère un autre, ce qui annule le précédent.
+- Le lien n'est affiché qu'une fois : s'il est perdu ou si la page est actualisée, générez-en un nouveau.
+- Désactiver un compte ou changer son mot de passe dans « Mon compte » annule le lien en attente.
 - Tant qu'il n'est pas activé, un compte apparaît « À activer » et ne peut pas se connecter.
 
 ## Comptes de démonstration
@@ -186,6 +188,7 @@ Toutes les règles sont vérifiées côté serveur.
 - Une même journée ne peut pas être partagée entre deux demandes (par exemple le matin en RTT et l'après-midi en congés payés).
 - Avant de changer le rôle d'un salarié, traitez ses demandes en attente : un manager ne peut plus annuler ses propres demandes depuis l'écran salarié.
 - Changer ou réinitialiser un mot de passe ne déconnecte pas les sessions déjà ouvertes ; pour couper l'accès immédiatement, désactivez le compte.
+- Pas de jetons CSRF : la protection repose sur les cookies `SameSite=Lax`.
 - Jours fériés de métropole uniquement (ni Alsace-Moselle, ni outre-mer).
 - La `SECRET_KEY` vaut `"dev"` par défaut : en dehors de votre ordinateur, définissez une vraie clé dans la variable d'environnement `SECRET_KEY`.
 - C'est un projet d'apprentissage : n'y saisissez pas de vraies données personnelles (en particulier de vrais justificatifs médicaux).

@@ -218,3 +218,70 @@ def test_lien_reserve_a_l_admin(client, app, nom):
 def test_lien_sans_session(client, app):
     reponse = client.post("/admin/comptes/1/lien")
     assert reponse.headers["Location"] == "/connexion"
+
+
+def test_referrer_policy_partout(client):
+    for url in ("/connexion", "/inexistante", "/static/style.css", "/activer/x", "/"):
+        assert client.get(url).headers["Referrer-Policy"] == "same-origin", url
+
+
+def test_pas_de_cache_quand_un_lien_est_en_jeu(admin, client, app):
+    jeton = generer(app, "ines@conges.local")
+    reponses = [
+        client.get(f"/activer/{jeton}"),
+        choisir(client, jeton, "court", "court"),
+        client.get("/activer/n-importe-quoi"),
+        admin.post("/admin/comptes", data={
+            "nom": "Chloé", "email": "chloe@conges.local", "role": "salarie",
+            "solde_conges_payes": "25", "solde_rtt": "10"}),
+        admin.post(f"/admin/comptes/{lire(app, 'lea@conges.local')['id']}/lien"),
+    ]
+    for reponse in reponses:
+        assert reponse.headers["Cache-Control"] == "no-store"
+    assert "no-store" not in admin.get("/admin").headers.get("Cache-Control", "")
+
+
+def test_lien_en_https_derriere_un_proxy(admin, app):
+    ines = lire(app, "ines@conges.local")
+    page = admin.post(f"/admin/comptes/{ines['id']}/lien",
+                      headers={"X-Forwarded-Proto": "https"}).get_data(as_text=True)
+    assert 'value="https://localhost/activer/' in page
+
+
+def test_changer_son_mot_de_passe_annule_le_lien(client, app):
+    jeton = generer(app, "alice@conges.local")
+    connecter(client, "Alice")
+    client.post("/compte", data={
+        "mot_de_passe_actuel": "alice2026",
+        "nouveau_mot_de_passe": SECRET, "confirmation": SECRET})
+    compte = lire(app, "alice@conges.local")
+    assert (compte["jeton_activation"], compte["jeton_expire_le"]) == (None, None)
+    assert app.test_client().get(f"/activer/{jeton}").status_code == 400
+
+
+def modifier_ines(admin, app, **en_plus):
+    ines = lire(app, "ines@conges.local")
+    admin.post(f"/admin/comptes/{ines['id']}", data={
+        "nom": "Inès", "email": "ines@conges.local", "role": "salarie",
+        "solde_conges_payes": "25", "solde_rtt": "10", **en_plus})
+
+
+def test_desactiver_annule_le_lien(admin, app):
+    jeton = generer(app, "ines@conges.local")
+    modifier_ines(admin, app, actif="on")  # une modification ordinaire le conserve
+    assert app.test_client().get(f"/activer/{jeton}").status_code == 200
+    modifier_ines(admin, app)  # case « Compte actif » décochée
+    compte = lire(app, "ines@conges.local")
+    assert (compte["jeton_activation"], compte["jeton_expire_le"]) == (None, None)
+    modifier_ines(admin, app, actif="on")
+    assert app.test_client().get(f"/activer/{jeton}").status_code == 400
+
+
+def test_compte_desactive_sans_bouton_de_lien(admin, app):
+    modifier_ines(admin, app)
+    url = f"/admin/comptes/{lire(app, 'ines@conges.local')['id']}"
+    page = admin.get(url).get_data(as_text=True)
+    assert "Générer un lien d'activation</button>" not in page
+    assert "réactivez-le pour générer un lien" in page
+    assert admin.post(url + "/lien").status_code == 400
+    assert lire(app, "ines@conges.local")["jeton_activation"] is None

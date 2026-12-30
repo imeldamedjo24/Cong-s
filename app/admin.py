@@ -93,8 +93,11 @@ def modifier_compte(db, compte_id, admin_id, nom, email, role, solde_cp, solde_r
             db.execute(
                 "UPDATE utilisateurs SET nom = ?, email = ?, role = ?,"
                 " solde_conges_payes = COALESCE(?, solde_conges_payes),"
-                " solde_rtt = COALESCE(?, solde_rtt), actif = ? WHERE id = ?",
-                (nom, email, role, nouveau_cp, nouveau_rtt, actif, compte_id),
+                " solde_rtt = COALESCE(?, solde_rtt), actif = ?,"
+                # La désactivation annule le lien en attente.
+                " jeton_activation = CASE WHEN ? THEN jeton_activation END,"
+                " jeton_expire_le = CASE WHEN ? THEN jeton_expire_le END WHERE id = ?",
+                (nom, email, role, nouveau_cp, nouveau_rtt, actif, actif, actif, compte_id),
             )
     except sqlite3.IntegrityError:
         raise RegleViolee(MESSAGE_EMAIL_PRIS) from None

@@ -2,7 +2,7 @@ import re
 from calendar import monthrange
 from datetime import date, timedelta
 
-from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
+from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template,
                    request, send_from_directory, session, url_for)
 
 from app.activation import (MESSAGE_LIEN_INVALIDE, activer, compte_pour_jeton,
@@ -19,6 +19,15 @@ from app.demandes import (absences_entre, annuler, autres_absents, creer_demande
 from app.regles import TYPES, RegleViolee, formater_jours, jours_feries
 
 bp = Blueprint("routes", __name__)
+
+
+@bp.after_app_request
+def en_tetes_de_securite(reponse):
+    # Le jeton est dans l'adresse : elle ne doit ni partir vers un autre site, ni rester en cache.
+    reponse.headers["Referrer-Policy"] = "same-origin"
+    if request.endpoint == "routes.activation" or g.get("lien_affiche"):
+        reponse.headers["Cache-Control"] = "no-store"
+    return reponse
 
 
 @bp.route("/")
@@ -369,6 +378,7 @@ def _page_admin(statut=200, erreur=None, saisie=None, lien=None):
 def _lien_activation(compte_id):
     """Adresse complète d'un nouveau lien : affichée une fois, jamais retrouvable ensuite."""
     jeton = generer_lien_activation(get_db(), compte_id)
+    g.lien_affiche = True
     return url_for("routes.activation", jeton=jeton, _external=True)
 
 
@@ -457,6 +467,8 @@ def generer_lien(id):
     compte = get_compte(get_db(), id)
     if compte is None:
         abort(404)
+    if not compte["actif"]:  # le bouton est masqué ; on refuse aussi un envoi direct
+        return _page_compte_admin(compte, _saisie_depuis(compte), statut=400)
     return _page_compte_admin(compte, _saisie_depuis(compte), lien=_lien_activation(id))
 
 

@@ -36,9 +36,13 @@
     <p class="succes">Transmettez ce lien à la personne pour qu'elle choisisse son mot de passe.</p>
     {% include "_lien_activation.html" %}
   {% endif %}
-  <form method="post" action="{{ url_for('routes.generer_lien', id=compte['id']) }}">
-    <button type="submit">Générer un lien d'activation</button>
-  </form>
+  {% if compte['actif'] %}
+    <form method="post" action="{{ url_for('routes.generer_lien', id=compte['id']) }}">
+      <button type="submit">Générer un lien d'activation</button>
+    </form>
+  {% else %}
+    <p>Ce compte est désactivé : réactivez-le pour générer un lien d'activation.</p>
+  {% endif %}
 </section>
 
 <p><a href="{{ url_for('routes.admin') }}">Retour à la liste</a></p>
