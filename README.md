@@ -1,37 +1,58 @@
 # Application de demande de congés
 
-Application web écrite en Python avec Flask : un salarié demande des congés, un manager les accepte ou les refuse, un administrateur gère les comptes. L'interface est entièrement en français. C'est un projet personnel, réalisé pour m'entraîner (back-end, SQLite, règles métier, sécurité de base, tests).
+Application web écrite en Python avec Flask : un salarié demande des congés, un manager les accepte ou les refuse, un administrateur gère les comptes. L'interface est entièrement en français. C'est un projet personnel, réalisé pour m'entraîner (back-end, SQLite, règles métier, sécurité, tests).
+
+**Un seul site pour plusieurs entreprises.** Chaque entreprise crée son espace, avec ses employés et ses réglages (nom, logo, soldes, jours fériés, fermetures, types de congé).
+
+- **Isolation par conception** : chaque entreprise a **sa propre base SQLite** et son propre dossier de fichiers, au lieu d'une base commune où un seul filtre oublié suffirait à provoquer une fuite.
+- **Tests d'attaque** ([tests/test_isolation.py](tests/test_isolation.py)) : deux entreprises reçoivent des comptes et des demandes aux mêmes numéros, puis chaque rôle de l'une essaie d'atteindre les données de l'autre (pages, justificatifs, logo, calendrier, actions, liens d'activation). Rien ne doit être vu ni modifié.
 
 ## Aperçu
 
 ![Page de connexion](docs/captures/connexion.jpg)
-*Connexion par e-mail et mot de passe.*
+*Une seule page de connexion pour toutes les entreprises.*
+
+![Inscription d'une entreprise](docs/captures/inscription.jpg)
+*Inscription : n'importe quelle entreprise peut créer son espace.*
 
 ![Espace salarié](docs/captures/salarie.jpg)
-*Salarié : soldes (un rond par jour), décision reçue et nouvelle demande.*
+*Salarié : décision reçue, soldes (un rond par jour) et nouvelle demande.*
 
 ![Espace manager](docs/captures/manager.jpg)
-*Manager : demandes en attente, alertes de chevauchement et historique.*
+*Manager : demandes en attente, alerte de chevauchement et historique.*
 
 ![Calendrier de l'équipe](docs/captures/calendrier.jpg)
 *Calendrier de l'équipe : les absences du mois, les demandes en attente sont hachurées.*
 
 ![Gestion des comptes](docs/captures/admin.jpg)
-*Administrateur : liste des comptes et création d'un nouveau compte.*
+*Administrateur : les comptes de son entreprise.*
+
+![Paramètres de l'entreprise](docs/captures/parametres.jpg)
+*Paramètres : nom, soldes par défaut, jours fériés, logo et jours de fermeture.*
+
+![Types de congé](docs/captures/types.jpg)
+*Types de congé : ici, l'entreprise a ajouté « Télétravail ».*
 
 ## Fonctionnalités
+
+**Créer l'espace de mon entreprise**
+
+- Depuis la page de connexion : nom de l'entreprise, votre nom, votre e-mail professionnel.
+- Vous en devenez l'administrateur et recevez un lien (valable 7 jours) pour choisir votre mot de passe. Vous créez ensuite les comptes des managers et des salariés.
+- La connexion se fait avec le seul e-mail : l'application retrouve l'entreprise toute seule. Une adresse ne peut donc appartenir qu'à **une seule** entreprise.
 
 **Pour tous**
 
 - Connexion par e-mail et mot de passe (mots de passe stockés hachés). L'écran affiché dépend du rôle.
+- Le nom et le logo de son entreprise dans l'en-tête.
 - Page **Mon compte** (clic sur son prénom) pour changer son mot de passe (8 caractères minimum).
 - **Mot de passe oublié ?** : un lien de réinitialisation est envoyé par e-mail.
 
 **Salarié**
 
 - Voir ses soldes de congés payés et de RTT, avec les jours en attente.
-- Déposer une demande : congés payés, RTT, maladie ou événement familial, avec **demi-journées** possibles.
-- Joindre un **justificatif** (PDF, JPG ou PNG, 5 Mo maximum), obligatoire pour la maladie et l'événement familial.
+- Déposer une demande, avec **demi-journées** possibles. Les types proposés sont ceux de son entreprise (au départ : congés payés, RTT, maladie, événement familial).
+- Joindre un **justificatif** (PDF, JPG ou PNG, 5 Mo maximum) quand le type l'exige.
 - Suivre ses demandes et annuler celles qui sont en attente.
 - Un bandeau indique les demandes acceptées ou refusées **depuis la dernière visite**.
 
@@ -41,27 +62,31 @@ Application web écrite en Python avec Flask : un salarié demande des congés, 
 - Ouvrir les justificatifs et consulter l'historique.
 - Être prévenu des **nouvelles demandes** depuis sa dernière visite (étiquette « Nouveau »).
 - Voir une **alerte de chevauchement** quand d'autres personnes sont absentes sur la même période.
-- Consulter le **calendrier de l'équipe**, mois par mois (week-ends et jours fériés grisés).
+- Consulter le **calendrier de l'équipe**, mois par mois (week-ends, jours fériés et jours de fermeture grisés).
 
 **Administrateur**
 
 - Créer un compte (salarié, manager ou administrateur), **sans choisir son mot de passe** : la personne reçoit une invitation par e-mail.
 - Modifier le nom, l'e-mail, le rôle et les soldes d'un compte.
 - Renvoyer l'invitation ou envoyer un lien de réinitialisation, désactiver ou réactiver un compte.
+- Page **Paramètres** : nom de l'entreprise, logo (PNG ou JPG, 1 Mo maximum), soldes par défaut des nouveaux comptes, jours fériés (France métropolitaine ou Alsace-Moselle), jours de fermeture.
+- Page **Types de congé** : ajouter, renommer, désactiver ou supprimer un type, choisir sa couleur (8 au choix), exiger un justificatif, choisir ce qu'il décompte (congés payés, RTT ou rien), autoriser les dates passées.
 
 **Liens envoyés par e-mail**
 
 L'administrateur ne voit jamais les liens : l'application les envoie directement à la personne concernée.
 
-- Le lien (`/activer/...`) ouvre la page « Choisir mon mot de passe » (8 caractères minimum).
+- Le lien (`/activer/<numéro d'entreprise>/<jeton>`) ouvre la page « Choisir mon mot de passe » (8 caractères minimum).
 - Il est à **usage unique** et la base n'en garde que l'empreinte SHA-256. Un nouvel envoi annule le lien précédent.
 - **Invitation** : valable **7 jours**. **Réinitialisation** : valable **1 heure** ; l'ancien mot de passe reste valable tant que le lien n'est pas utilisé.
 - Sur la page **Mot de passe oublié**, la réponse est la même que l'adresse existe ou non. Un e-mail ne part que si le compte est actif.
 - Désactiver un compte, changer son e-mail ou changer son mot de passe dans « Mon compte » annule le lien en attente.
-- Si l'envoi échoue, le compte est quand même créé : corrigez la configuration puis renvoyez l'invitation.
+- Si l'envoi échoue, le compte (ou l'espace de l'entreprise) est quand même créé : corrigez la configuration, puis renvoyez l'invitation ou utilisez « Mot de passe oublié ? ».
 - Tant qu'il n'est pas activé, un compte apparaît « À activer » et ne peut pas se connecter.
 
 ## Comptes de démonstration
+
+Au premier lancement, le site contient une entreprise, **« Démo »**, avec huit comptes.
 
 | Nom    | E-mail              | Mot de passe | Rôle           |
 |--------|---------------------|--------------|----------------|
@@ -82,6 +107,13 @@ Quatre autres comptes salariés n'ont **pas de mot de passe** : ils sont à acti
 | Thomas | thomas@conges.local | à activer     | salarié  |
 
 Les adresses `@conges.local` sont **fictives** : aucun e-mail ne peut y arriver. Pour essayer un envoi réel, connectez-vous avec Sophie, remplacez l'e-mail d'un compte de démonstration par une vraie adresse, enregistrez, puis renvoyez l'invitation (ou le lien de réinitialisation).
+
+### Essayer l'inscription d'une entreprise en local
+
+1. Lancez l'application **sans** configurer Gmail (voir « mode console » plus bas).
+2. Sur la page de connexion, cliquez sur **Créer l'espace de mon entreprise** et remplissez le formulaire avec une adresse inventée, par exemple `camille@exemple.example`.
+3. Regardez le **terminal où tourne l'application** (celui de `flask run`) : l'e-mail s'y affiche, avec un lien `http://127.0.0.1:5000/activer/2/…`.
+4. Ouvrez ce lien, choisissez un mot de passe, puis connectez-vous : vous êtes administrateur d'un espace vide, séparé de « Démo ».
 
 ## Installation
 
@@ -115,9 +147,22 @@ flask --app app run --debug
 
 Puis ouvrir http://127.0.0.1:5000 dans le navigateur et se connecter avec l'un des comptes de démonstration. L'option `--debug` sert uniquement à développer sur son ordinateur.
 
-Les données (base SQLite et justificatifs) sont dans le dossier `instance/`, créé au premier lancement. **Pour remettre la démo à zéro**, arrêter l'application et supprimer le dossier `instance/` : il sera recréé avec les huit comptes et des soldes neufs.
+Les données sont dans le dossier `instance/`, créé au premier lancement :
 
-**Mise à jour** : si vous aviez lancé une version précédente, supprimez le dossier `instance/` : la structure de la base a changé.
+```
+instance/
+  plateforme.db          liste des entreprises et annuaire e-mail → entreprise
+  entreprises/
+    1/                   entreprise n° 1 (« Démo »)
+      conges.db          comptes, demandes, paramètres, fermetures, types de congé
+      uploads/           justificatifs
+      logo.png           logo (ou logo.jpg), s'il y en a un
+    2/                   entreprise suivante, et ainsi de suite
+```
+
+**Pour remettre la démo à zéro**, arrêter l'application et supprimer le dossier `instance/` : il sera recréé avec les huit comptes et des soldes neufs. **Toutes les entreprises inscrites sont alors effacées.**
+
+**Mise à jour** : si vous aviez lancé une version précédente, supprimez le dossier `instance/` avant de relancer : la structure des données a changé.
 
 ## Configurer l'envoi des e-mails (Gmail)
 
@@ -161,29 +206,36 @@ Ces variables ne valent que pour ce terminal : il faudra les redéfinir dans un 
 python -m pytest
 ```
 
-Les tests n'envoient aucun e-mail.
+Plus de 500 tests ; la suite complète peut prendre quelques minutes. Les tests n'envoient aucun e-mail. Pour ne lancer que les tests d'isolation entre entreprises :
+
+```
+python -m pytest tests/test_isolation.py
+```
 
 ## Structure du projet
 
 ```
 app/
   __init__.py          fabrique de l'application (create_app)
-  db.py                connexion SQLite, création du schéma, utilisateurs initiaux
-  schema.sql           tables utilisateurs et demandes
-  regles.py            règles métier pures (types, jours fériés, jours ouvrés, dates)
+  plateforme.py        base commune : liste des entreprises, annuaire des e-mails, création d'un espace
+  db.py                base de l'entreprise courante (get_db), dossiers, comptes de démonstration
+  schema.sql           schéma d'une entreprise : utilisateurs, demandes, paramètres, fermetures, types
+  regles.py            règles métier pures (jours fériés, jours ouvrés, dates)
+  parametres.py        paramètres de l'entreprise, jours de fermeture, logo
+  types_conge.py       types de congé : lecture et gestion
   justificatifs.py     contrôle (extension, signature, taille) et enregistrement des fichiers
   demandes.py          accès aux données : demandes, soldes, annulation, décision
   admin.py             gestion des comptes : données et validations
   activation.py        liens d'activation : création, vérification, choix du mot de passe
   emails.py            envoi des e-mails (SMTP ou console) et liens envoyés
   auth.py              connexion, mot de passe, utilisateur courant, contrôle des rôles
-  routes.py            les pages (connexion, mot de passe oublié, mon compte, salarié, manager, calendrier, admin, activation)
-  templates/           pages HTML (Jinja) : connexion, compte, salarie, manager,
-                       calendrier, admin, admin_compte, activer,
-                       mot_de_passe_oublie, erreur, base
+  routes.py            les pages (connexion, inscription, salarié, manager, calendrier, admin,
+                       paramètres, types de congé, activation…)
+  templates/           pages HTML (Jinja)
   static/              style.css et formulaire.js (affiche le champ justificatif)
-tests/                 tests pytest, un fichier par domaine (dont test_admin.py,
-                       test_compte.py, test_activation.py, test_emails.py et test_calendrier.py)
+tests/                 tests pytest, un fichier par domaine (dont test_isolation.py,
+                       test_multi_entreprises.py, test_inscription.py, test_parametres.py
+                       et test_types_conge.py)
 docs/captures/         captures d'écran de ce README
 wsgi.py                point d'entrée pour un serveur de production
 requirements.txt       flask, pytest
@@ -193,12 +245,21 @@ requirements.txt       flask, pytest
 
 **Jours et soldes**
 
-- Soldes initiaux d'un salarié : 25 jours de congés payés et 10 jours de RTT.
-- Seuls les jours du lundi au vendredi sont comptés, **hors jours fériés** de France métropolitaine (les 11 jours, dont ceux qui dépendent de Pâques).
+- Soldes par défaut d'un nouveau compte : 25 jours de congés payés et 10 jours de RTT, modifiables dans les paramètres de l'entreprise.
+- Seuls les jours du lundi au vendredi sont comptés, **hors jours fériés** de la zone de l'entreprise (11 jours en métropole ; en Alsace-Moselle, le Vendredi saint et le 26 décembre s'ajoutent) et **hors jours de fermeture**.
 - **Demi-journées** : « Je commence l'après-midi » et « Je termine à midi » retirent chacune 0,5 jour. Pour une seule journée, une seule des deux cases.
 - La date de fin ne peut pas précéder la date de début, et la période doit contenir au moins un jour ouvré.
-- Congés payés et RTT : pas de début dans le passé, solde suffisant.
-- Maladie et événement familial : pas de solde, dates passées autorisées, justificatif obligatoire.
+- Chaque type de congé dit ce qu'il décompte, s'il exige un justificatif et s'il accepte les dates passées. Par défaut :
+
+| Type | Décompte | Justificatif | Dates passées |
+|---|---|---|---|
+| Congés payés | solde de congés payés | non | non |
+| RTT | solde de RTT | non | non |
+| Maladie | aucun | oui | oui |
+| Événement familial | aucun | oui | oui |
+
+- Pour un type qui décompte un solde, ce solde doit être suffisant.
+- Un type désactivé n'est plus proposé, mais ses anciennes demandes restent affichées. Un type déjà demandé ne peut pas être supprimé, et il reste toujours au moins un type actif.
 
 **Demandes**
 
@@ -210,42 +271,70 @@ requirements.txt       flask, pytest
 
 **Comptes**
 
-- Chaque e-mail est unique. Les soldes vont de 0 à 365 jours, par demi-journées.
+- Chaque e-mail est unique **sur tout le site**. Les soldes vont de 0 à 365 jours, par demi-journées.
 - Un compte désactivé ne peut plus se connecter et sa session ouverte est fermée. Ses demandes restent dans l'historique.
 - Un administrateur ne peut ni se désactiver ni changer son propre rôle.
 
 Toutes les règles sont vérifiées côté serveur.
 
+## Sécurité
+
+- **Une base par entreprise.** Les données d'une entreprise ne sont ouvertes que par une seule fonction (`get_db`), pour l'entreprise de la personne connectée.
+- **Annuaire** : la base commune ne contient que la liste des entreprises et la correspondance e-mail → entreprise. Ni mot de passe, ni demande.
+- **Session** : le cookie, signé par Flask avec la `SECRET_KEY`, porte le numéro de l'entreprise et celui de l'utilisateur.
+- **Tests d'attaque** entre deux entreprises (voir plus haut).
+- **Mots de passe** hachés ; liens d'activation à usage unique, dont seule l'empreinte est enregistrée.
+- **Liens protégés** : l'en-tête `Referrer-Policy: same-origin` évite que l'adresse d'un lien parte vers un autre site, et la page d'activation n'est pas mise en cache.
+- **Fichiers** vérifiés par leur extension et leurs premiers octets ; un justificatif n'est ouvert que par son auteur ou un manager de la même entreprise.
+
+> **Avant toute mise en ligne**, définissez deux variables d'environnement :
+> - `SECRET_KEY` : elle vaut `"dev"` par défaut, une valeur publique. Avec elle, n'importe qui peut fabriquer un cookie et **entrer dans n'importe quelle entreprise** : toute l'isolation tombe.
+> - `URL_PUBLIQUE` : sans elle, les liens envoyés par e-mail suivent l'adresse de la requête, qu'un visiteur malveillant peut falsifier.
+
 ## Choix de conception
 
 - Pages générées par le serveur (Jinja), avec un tout petit JavaScript seulement pour afficher le champ justificatif. Pas de framework front.
+- Un fichier SQLite par entreprise : plus simple à isoler (et à sauvegarder ou supprimer une par une) qu'une colonne `entreprise_id` dans chaque requête.
+- L'entreprise est reconnue par l'e-mail, sans sous-domaine ni adresse particulière à retenir.
 - Les e-mails partent avec `smtplib` (bibliothèque standard), sans dépendance supplémentaire.
 - Les jours **en attente sont réservés** dans le calcul du solde disponible.
 - Les jours fériés sont calculés en Python, sans bibliothèque supplémentaire.
 - Le manager peut accepter une demande dont la date de début est passée pendant l'attente : la règle sur les dates passées ne s'applique qu'à l'envoi.
-- Le serveur vérifie l'extension du fichier **et** ses premiers octets ; renommer un fichier ne suffit pas. Sur disque, le nom est toujours aléatoire.
+- Sur disque, les justificatifs ont toujours un nom aléatoire.
 - Pas de remise à zéro annuelle des soldes.
 
 ## Limites
 
-- Les e-mails ne servent qu'aux invitations et aux mots de passe : les nouveautés sur les demandes ne s'affichent que dans l'application.
+**Plateforme**
+
+- Pas de super-administrateur : on ne peut ni lister ni supprimer les entreprises depuis l'application.
+- **Inscriptions non limitées** et sans captcha : n'importe qui peut créer des espaces à la chaîne, et faire envoyer un e-mail à une adresse qui n'est pas la sienne.
+- Une adresse e-mail n'appartient qu'à une seule entreprise : une personne travaillant pour deux entreprises a besoin de deux adresses.
+- L'inscription (comme la gestion des comptes) révèle qu'une adresse est déjà utilisée sur le site, sans dire dans quelle entreprise.
+
+**Congés**
+
+- Ajouter un jour de fermeture ou changer de zone **ne recalcule pas** les demandes déjà enregistrées.
+- Changer ce que décompte un type s'applique aussi à ses demandes encore en attente.
+- Une même journée ne peut pas être partagée entre deux demandes (par exemple le matin en RTT et l'après-midi en congés payés).
+- Jours fériés de métropole et d'Alsace-Moselle uniquement (pas d'outre-mer).
+- Avant de changer le rôle d'un salarié, traitez ses demandes en attente : un manager ne peut plus annuler ses propres demandes depuis l'écran salarié.
+
+**Sécurité**
+
+- Pas de jetons CSRF : la protection repose sur les cookies `SameSite=Lax`.
 - **Aucune limite du nombre de demandes « Mot de passe oublié »** : quelqu'un qui connaît une adresse peut lui faire envoyer des e-mails à répétition (et chaque demande annule le lien précédent).
 - La réponse à « Mot de passe oublié » est identique, mais elle est plus lente quand un e-mail part réellement.
 - Un administrateur peut remplacer l'e-mail d'un compte par le sien puis demander un lien : il reste une personne de confiance.
-- Les types de congé sont définis dans le code.
-- Une même journée ne peut pas être partagée entre deux demandes (par exemple le matin en RTT et l'après-midi en congés payés).
-- Avant de changer le rôle d'un salarié, traitez ses demandes en attente : un manager ne peut plus annuler ses propres demandes depuis l'écran salarié.
 - Changer ou réinitialiser un mot de passe ne déconnecte pas les sessions déjà ouvertes ; pour couper l'accès immédiatement, désactivez le compte.
-- Pas de jetons CSRF : la protection repose sur les cookies `SameSite=Lax`.
-- Jours fériés de métropole uniquement (ni Alsace-Moselle, ni outre-mer).
-- La `SECRET_KEY` vaut `"dev"` par défaut : en dehors de votre ordinateur, définissez une vraie clé dans la variable d'environnement `SECRET_KEY`.
+- Les e-mails ne servent qu'aux invitations et aux mots de passe : les nouveautés sur les demandes ne s'affichent que dans l'application.
 - C'est un projet d'apprentissage : n'y saisissez pas de vraies données personnelles (en particulier de vrais justificatifs médicaux).
 
 ## Mettre l'appli en ligne sur PythonAnywhere (gratuit)
 
 PythonAnywhere héberge des applications Flask. Dans la suite, remplacez `<pseudo>` par votre nom d'utilisateur PythonAnywhere.
 
-> **Attention :** les mots de passe de démonstration sont écrits dans ce README. Une fois l'appli en ligne, n'importe qui peut les essayer : faites l'étape 7 tout de suite.
+> **Attention :** les mots de passe de démonstration sont écrits dans ce README. Une fois l'appli en ligne, n'importe qui peut les essayer : faites l'étape 7 tout de suite. De plus, **l'inscription est ouverte à tous** : avec Gmail configuré, des inconnus peuvent créer des espaces et faire partir des e-mails depuis votre adresse (voir [Limites](#limites)).
 
 **1. Créer un compte** sur https://www.pythonanywhere.com, avec l'offre gratuite « Beginner ».
 
@@ -302,6 +391,6 @@ La clé secrète et le mot de passe d'application restent dans ce fichier, sur l
 **À savoir**
 
 - L'offre gratuite permet **une seule** application web. Il faut la prolonger régulièrement depuis l'onglet **Web** (bouton de prolongation), environ une fois par mois, sinon elle est désactivée.
-- Les données de la démo sont dans `/home/<pseudo>/Cong-s/instance/`, sur le serveur.
+- Les données de toutes les entreprises sont dans `/home/<pseudo>/Cong-s/instance/`, sur le serveur.
 - En cas d'erreur, consultez le fichier **Error log** (lien dans l'onglet Web).
-- **Mettre à jour** après un changement sur GitHub : dans la console Bash, `cd ~/Cong-s` puis `git pull`, et **Reload** dans l'onglet Web. Si la structure de la base a changé, supprimez d'abord le dossier `instance/` (les données en ligne sont alors perdues).
+- **Mettre à jour** après un changement sur GitHub : dans la console Bash, `cd ~/Cong-s` puis `git pull`, et **Reload** dans l'onglet Web. Si la structure des données a changé (c'est le cas en venant de la version pour une seule entreprise), supprimez d'abord le dossier `instance/` (**toutes les données en ligne sont alors perdues**).
