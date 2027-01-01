@@ -455,7 +455,7 @@ def test_nosniff_sur_toutes_les_reponses(client):
         assert client.get(url).headers["X-Content-Type-Options"] == "nosniff"
 
 
-TROP_D_ENVOIS = "Trop d'e-mails envoyés en peu de temps : réessayez dans une heure."
+TROP_D_ENVOIS = "Trop d'e-mails envoyés en peu de temps : réessayez plus tard."
 
 
 def test_limite_atteinte_message_clair_a_la_creation_et_au_renvoi(app, admin):

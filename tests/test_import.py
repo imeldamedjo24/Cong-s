@@ -17,7 +17,7 @@ from tests.conftest import (connecter, dans_entreprise, emails, fichier_csv,
 
 REFUS_SOI = "Vous ne pouvez pas désactiver votre compte ni changer votre propre rôle."
 REFUS_SOLDES = "Les soldes doivent être des nombres positifs, par demi-journées (ex. 12,5)."
-TROP_D_ENVOIS = "Trop d'e-mails envoyés en peu de temps : réessayez dans une heure."
+TROP_D_ENVOIS = "Trop d'e-mails envoyés en peu de temps : réessayez plus tard."
 CHLOE = "Chloé;chloe@conges.local;salarié;25;10"
 DAVID = "David;david@conges.local;manager;;"
 

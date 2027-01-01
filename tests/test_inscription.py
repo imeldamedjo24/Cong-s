@@ -11,7 +11,7 @@ from tests.conftest import connecter, dans_entreprise, emails, lien_recu
 
 SAISIE = {"entreprise": "Boulangerie Martin", "nom": "Paul Martin",
           "email": "paul@martin.example"}
-TROP_D_ENVOIS = "Trop d'e-mails envoyés en peu de temps : réessayez dans une heure."
+TROP_D_ENVOIS = "Trop d'e-mails envoyés en peu de temps : réessayez plus tard."
 DEJA_PRIS = ("Cet e-mail est déjà utilisé. Connectez-vous ou utilisez "
              "« Mot de passe oublié ? ».")
 

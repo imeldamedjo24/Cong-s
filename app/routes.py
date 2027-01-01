@@ -36,7 +36,7 @@ MESSAGE_OUBLI = ("Si un compte actif correspond à cette adresse, "
 MESSAGE_ECHEC_ENVOI = ("L'e-mail n'a pas pu être envoyé à {}. Vérifiez la configuration de "
                        "l'envoi des e-mails, puis réessayez.")
 
-MESSAGE_LIMITE = "Trop d'e-mails envoyés en peu de temps : réessayez dans une heure."
+MESSAGE_LIMITE = "Trop d'e-mails envoyés en peu de temps : réessayez plus tard."
 MESSAGE_LIMITE_DESTINATAIRE = ("Certaines adresses ont déjà reçu plusieurs e-mails dans "
                                "l'heure : réessayez plus tard pour elles.")
 
