@@ -9,7 +9,7 @@ from flask import current_app, url_for
 from app.activation import (VALIDITE_INVITATION, VALIDITE_REINITIALISATION, annuler_lien,
                             generer_lien_activation)
 from app.db import entreprise_courante
-from app.plateforme import compter_envois, noter_envoi
+from app.plateforme import compter_envois, compter_envois_depuis, noter_envoi
 
 DELAI_SMTP = 15  # secondes
 
@@ -71,8 +71,9 @@ def _entreprise_de_l_envoi(categorie: str) -> int | None:
 
 
 def verifier_limite(destinataire: str, categorie: str = "public") -> None:
-    """Lève LimiteAtteinte si trop d'e-mails sont partis depuis une heure : dans cette
-    catégorie (pour 'admin', dans l'entreprise courante), ou vers cette adresse."""
+    """Lève LimiteAtteinte si trop d'e-mails sont partis : depuis une heure dans cette
+    catégorie (pour 'admin', dans l'entreprise courante) ou vers cette adresse, ou depuis
+    24 heures sur tout le site."""
     if not _limites_actives():
         return
     total, au_destinataire = compter_envois(
@@ -82,6 +83,11 @@ def verifier_limite(destinataire: str, categorie: str = "public") -> None:
         raise LimiteAtteinte("limite d'envoi atteinte")
     if au_destinataire >= current_app.config["MAIL_LIMITE_DESTINATAIRE"]:
         raise LimiteAtteinte("limite d'envoi atteinte", par_destinataire=True)
+    # Plafond de tout le site sur 24 heures, tous envois confondus : le quota gratuit de
+    # Gmail (environ 500 par jour) n'est jamais dépassé, quel que soit le nombre d'entreprises.
+    jour = compter_envois_depuis(_maintenant() - timedelta(days=1))
+    if jour >= current_app.config["MAIL_LIMITE_JOUR"]:
+        raise LimiteAtteinte("limite d'envoi atteinte")
 
 
 def envoyer_email(destinataire: str, sujet: str, corps: str,

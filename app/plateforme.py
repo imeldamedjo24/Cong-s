@@ -257,9 +257,17 @@ def compter_envois(destinataire: str, depuis: datetime, categorie: str = "public
     return ligne[0], ligne[1]
 
 
+def compter_envois_depuis(depuis: datetime) -> int:
+    """Nombre d'e-mails partis après `depuis`, toutes catégories et entreprises confondues."""
+    return get_plateforme().execute(
+        "SELECT COUNT(*) FROM envois WHERE moment > ?",
+        (depuis.isoformat(timespec="seconds"),)).fetchone()[0]
+
+
 def noter_envoi(destinataire: str, moment: datetime, categorie: str = "public",
                 entreprise_id: int | None = None) -> None:
-    """Enregistre un e-mail parti, et oublie ceux de plus d'un jour."""
+    """Enregistre un e-mail parti, et oublie ceux de plus d'un jour (le plafond quotidien
+    porte sur les 24 dernières heures : elles restent toujours)."""
     hier = (moment - timedelta(days=1)).isoformat(timespec="seconds")
     with get_plateforme() as plateforme:
         plateforme.execute("DELETE FROM envois WHERE moment < ?", (hier,))

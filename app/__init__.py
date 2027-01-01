@@ -53,8 +53,10 @@ def create_app(config=None):
         # E-mails par heure glissante : pour tout le site, et vers une même adresse.
         MAIL_LIMITE_HEURE=int(os.environ.get("MAIL_LIMITE_HEURE", "30")),
         MAIL_LIMITE_DESTINATAIRE=int(os.environ.get("MAIL_LIMITE_DESTINATAIRE", "3")),
-        # Invitations envoyées par un administrateur connecté (import, fiche d'un compte).
+        # Invitations envoyées par un administrateur connecté (import, fiche), par entreprise.
         MAIL_LIMITE_ADMIN_HEURE=int(os.environ.get("MAIL_LIMITE_ADMIN_HEURE", "200")),
+        # Tous les e-mails du site sur 24 heures (quota gratuit de Gmail : environ 500).
+        MAIL_LIMITE_JOUR=int(os.environ.get("MAIL_LIMITE_JOUR", "450")),
         # Entreprise « Démo » créée sur un site vide ; CREER_DEMO=0 en production.
         CREER_DEMO=(os.environ.get("CREER_DEMO", "1").strip().lower()
                     not in ("0", "false", "non")),

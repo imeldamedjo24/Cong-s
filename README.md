@@ -107,7 +107,7 @@ L'administrateur ne voit jamais les liens : l'application les envoie directement
 - **Invitation** : valable **7 jours**. **Réinitialisation** : valable **1 heure** ; l'ancien mot de passe reste valable tant que le lien n'est pas utilisé.
 - Sur la page **Mot de passe oublié**, la réponse est la même que l'adresse existe ou non. Un e-mail ne part que si le compte est actif.
 - Les e-mails commencent par « Bonjour, » et ne reprennent **aucun texte saisi** (ni nom, ni entreprise) : personne ne peut faire partir son propre message depuis l'adresse de l'application.
-- Les envois sont **limités**, par heure : 30 e-mails pour les pages publiques (inscription, mot de passe oublié) sur tout le site, **200 par entreprise** pour les envois demandés par un administrateur connecté (import, invitations en attente, boutons de la fiche), et 3 vers une même adresse dans tous les cas. Au-delà, rien ne part, le lien déjà reçu reste valable, et l'inscription comme la gestion des comptes invitent à réessayer dans une heure.
+- Les envois sont **limités**, par heure : 30 e-mails pour les pages publiques (inscription, mot de passe oublié) sur tout le site, **200 par entreprise** pour les envois demandés par un administrateur connecté (import, invitations en attente, boutons de la fiche), et 3 vers une même adresse dans tous les cas ; enfin **450 sur 24 heures** pour tout le site, tous envois confondus (le quota gratuit de Gmail est d'environ 500 par jour). Au-delà, rien ne part, le lien déjà reçu reste valable, et l'inscription comme la gestion des comptes invitent à réessayer dans une heure.
 - Désactiver un compte, changer son e-mail ou changer son mot de passe dans « Mon compte » annule le lien en attente.
 - Si l'envoi échoue, le compte (ou l'espace de l'entreprise) est quand même créé : corrigez la configuration, puis utilisez « Envoyer les invitations en attente », « Renvoyer l'invitation » ou « Mot de passe oublié ? ».
 - Tant qu'il n'est pas activé, un compte apparaît « À activer » et ne peut pas se connecter.
@@ -232,6 +232,7 @@ Ces variables ne valent que pour ce terminal : il faudra les redéfinir dans un 
 | `MAIL_SERVEUR`, `MAIL_PORT` | serveur SMTP (avec STARTTLS) | `smtp.gmail.com`, `587` |
 | `MAIL_LIMITE_HEURE` | e-mails par heure pour tout le site, depuis les pages publiques | `30` |
 | `MAIL_LIMITE_ADMIN_HEURE` | e-mails par heure **et par entreprise**, demandés par un administrateur connecté | `200` |
+| `MAIL_LIMITE_JOUR` | e-mails sur 24 heures pour tout le site, tous envois confondus | `450` |
 | `MAIL_LIMITE_DESTINATAIRE` | e-mails par heure vers une même adresse | `3` |
 | `CREER_DEMO` | créer « Démo » sur un site vide (`0`, `false` ou `non` : jamais) | `1` |
 
@@ -353,7 +354,7 @@ Toutes les règles sont vérifiées côté serveur.
 - Un espace abandonné n'est supprimé que si quelqu'un se réinscrit avec la même adresse, après expiration du lien (ou après 7 jours s'il n'y a pas de lien).
 - Une adresse e-mail n'appartient qu'à une seule entreprise : une personne travaillant pour deux entreprises a besoin de deux adresses.
 - L'inscription (comme la fiche d'un compte) révèle qu'une adresse est déjà utilisée sur le site, sans dire dans quelle entreprise. L'import, qui traite 2 000 adresses d'un coup, répond seulement « Cette adresse ne peut pas être ajoutée. ».
-- **Risques acceptés pour ce projet d'apprentissage** : une entreprise créée exprès peut **réserver** des adresses en les important (leur vraie entreprise ne pourra plus les ajouter ; aucune libération automatique), et faire partir jusqu'à 200 invitations par heure vers des adresses de son choix depuis le compte Gmail du site, ce qui peut dépasser le quota quotidien de Gmail. Il faudrait, pour un vrai service, vérifier les entreprises inscrites ou plafonner les envois de tout le site.
+- **Risques acceptés pour ce projet d'apprentissage** : une entreprise créée exprès peut **réserver** des adresses en les important (leur vraie entreprise ne pourra plus les ajouter ; aucune libération automatique), et faire partir jusqu'à 200 invitations par heure vers des adresses de son choix depuis le compte Gmail du site. Le plafond de 450 e-mails par jour protège le compte Gmail, mais une entreprise malveillante peut l'épuiser et bloquer les envois de tout le site jusqu'au lendemain. Il faudrait, pour un vrai service, vérifier les entreprises inscrites.
 - L'import envoie les invitations pendant la requête : avec Gmail, une longue liste peut prendre du temps (environ une seconde par e-mail). Après une erreur d'envoi, les invitations suivantes ne sont pas tentées : elles restent « en attente ».
 
 **Congés**
@@ -367,7 +368,9 @@ Toutes les règles sont vérifiées côté serveur.
 **Sécurité**
 
 - Pas de jetons CSRF : la protection repose sur les cookies `SameSite=Lax`.
-- La limite d'envoi des pages publiques est **commune** à tout le site : en l'épuisant (30 e-mails en une heure), quelqu'un peut bloquer les inscriptions et les réinitialisations des autres pendant une heure. Les invitations des administrateurs ont leur propre limite, **par entreprise** (200 par heure) : une entreprise ne peut pas bloquer celles des autres.
+- Trois niveaux de limites d'envoi : **par heure** (30 pour les pages publiques sur tout le site, 200 par entreprise pour les administrateurs), **par adresse** (3 par heure), et **par jour** (450 pour tout le site, tous envois confondus).
+- Les limites communes (30 par heure, 450 par jour) peuvent être épuisées par une seule personne : les inscriptions et réinitialisations des autres, voire tous les envois jusqu'au lendemain, sont alors bloqués. Une entreprise ne peut pas épuiser à elle seule la limite horaire des administrateurs des autres.
+- Pendant un import, la base de l'entreprise reste réservée en écriture jusqu'à la fin (quelques secondes pour une longue liste) : les actions des autres personnes de **cette** entreprise attendent, et peuvent échouer sur un disque lent. Limite mineure acceptée.
 - Quelqu'un qui connaît une adresse peut encore lui faire envoyer 3 e-mails par heure avec « Mot de passe oublié » (chaque envoi annule le lien précédent).
 - Des demandes exactement simultanées peuvent dépasser un peu ces limites.
 - La réponse à « Mot de passe oublié » est identique, mais elle est plus lente quand un e-mail part réellement.

@@ -538,3 +538,52 @@ def test_plateforme_sans_colonne_categorie_completee_au_demarrage(app, tmp_path)
     assert lignes == [("ancien@conges.local", "public")]
     limiter(autre, heure=1)
     refuse(autre, "autre@conges.local")  # l'ancien envoi compte comme public
+
+
+# Plafond quotidien de tout le site (quota gratuit de Gmail, environ 500 par jour).
+def test_plafond_quotidien_par_defaut(app):
+    assert app.config["MAIL_LIMITE_JOUR"] == 450
+
+
+def test_plafond_quotidien_bloque_envois_publics_et_admin(app):
+    limiter(app, heure=100, destinataire=100)
+    app.config.update(MAIL_LIMITE_ADMIN_HEURE=100, MAIL_LIMITE_JOUR=3)
+    envoyer(app, "a@conges.local")
+    app.config["MAINTENANT"] = MIDI + timedelta(hours=5)  # hors de la fenêtre d'une heure
+    envoyer_admin(app, "b@conges.local")
+    app.config["MAINTENANT"] = MIDI + timedelta(hours=10)
+    envoyer(app, "c@conges.local")
+    app.config["MAINTENANT"] = MIDI + timedelta(hours=23)
+    refuse(app, "d@conges.local")
+    with pytest.raises(EnvoiImpossible, match="limite d'envoi atteinte"):
+        envoyer_admin(app, "e@conges.local")
+    app.config["MAINTENANT"] = MIDI + timedelta(hours=24)  # le premier ne compte plus
+    envoyer(app, "d@conges.local")
+    assert len(emails(app)) == 4
+
+
+def test_plafond_quotidien_compte_les_anciens_envois(app):
+    limiter(app)
+    app.config["MAIL_LIMITE_JOUR"] = 1
+    with app.app_context(), get_plateforme() as plateforme:
+        plateforme.execute("INSERT INTO envois (destinataire, moment) VALUES (?, ?)",
+                           ("ancien@conges.local", (MIDI - timedelta(hours=20)).isoformat()))
+    refuse(app, "nouveau@conges.local")
+
+
+def test_purge_garde_24_heures_d_historique(app):
+    limiter(app)
+    envoyer(app, "a@conges.local")
+    app.config["MAINTENANT"] = MIDI + timedelta(hours=23, minutes=59)
+    envoyer(app, "b@conges.local")
+    assert envois_notes(app) == ["a@conges.local", "b@conges.local"]
+
+
+def test_limites_horaires_inchangees_sous_le_plafond_quotidien(app):
+    limiter(app, heure=1)
+    app.config.update(MAIL_LIMITE_ADMIN_HEURE=1, MAIL_LIMITE_JOUR=450)
+    envoyer(app, "a@conges.local")
+    refuse(app, "b@conges.local")            # 30/h public (ici 1)
+    envoyer_admin(app, "c@conges.local")
+    with pytest.raises(EnvoiImpossible):     # 200/h par entreprise (ici 1)
+        envoyer_admin(app, "d@conges.local")
