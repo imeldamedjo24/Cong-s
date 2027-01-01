@@ -476,7 +476,7 @@ def test_limite_atteinte_oubli_reste_neutre(app, client):
 
 # Limite propre aux envois déclenchés par un administrateur connecté.
 def envoyer_admin(app, destinataire):
-    with app.app_context():
+    with dans_entreprise(app):
         envoyer_email(destinataire, "Objet", "Corps", "admin")
 
 

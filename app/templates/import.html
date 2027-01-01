@@ -18,6 +18,7 @@
   {% if rendu.non_invites %}
     <p class="erreur">
       {%- if rendu.limite_atteinte %}{{ message_limite }}
+      {%- elif rendu.limite_destinataire %}{{ message_destinataire }}
       {%- else %}L'envoi des e-mails a échoué : vérifiez sa configuration.
       {%- endif %}
       Ces comptes sont créés, « À activer » : utilisez ensuite « Envoyer les invitations en attente » sur la page des comptes.</p>

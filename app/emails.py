@@ -41,7 +41,13 @@ class EnvoiImpossible(Exception):
 
 
 class LimiteAtteinte(EnvoiImpossible):
-    """Envoi refusé : trop d'e-mails sont partis depuis une heure."""
+    """Envoi refusé : trop d'e-mails sont partis depuis une heure.
+
+    `par_destinataire` : c'est cette adresse qui en a trop reçu, pas le site."""
+
+    def __init__(self, message: str, par_destinataire: bool = False):
+        super().__init__(message)
+        self.par_destinataire = par_destinataire
 
 
 def _maintenant() -> datetime:
@@ -54,21 +60,28 @@ def _limites_actives() -> bool:
     return not config["TESTING"] or bool(config.get("MAIL_LIMITES_EN_TEST"))
 
 
-# Catégories d'envoi : les pages publiques (inscription, mot de passe oublié) et les
-# administrateurs connectés (import, boutons de la fiche) ont chacun leur limite par heure.
+# Catégories d'envoi : les pages publiques (inscription, mot de passe oublié), limitées pour
+# tout le site, et les administrateurs connectés (import, boutons de la fiche), limités par
+# entreprise : une entreprise ne peut pas épuiser le quota des autres.
 LIMITES = {"public": "MAIL_LIMITE_HEURE", "admin": "MAIL_LIMITE_ADMIN_HEURE"}
+
+
+def _entreprise_de_l_envoi(categorie: str) -> int | None:
+    return entreprise_courante() if categorie == "admin" else None
 
 
 def verifier_limite(destinataire: str, categorie: str = "public") -> None:
     """Lève LimiteAtteinte si trop d'e-mails sont partis depuis une heure : dans cette
-    catégorie, ou vers cette adresse (toutes catégories confondues)."""
+    catégorie (pour 'admin', dans l'entreprise courante), ou vers cette adresse."""
     if not _limites_actives():
         return
     total, au_destinataire = compter_envois(
-        destinataire, _maintenant() - timedelta(hours=1), categorie)
-    if (total >= current_app.config[LIMITES[categorie]]
-            or au_destinataire >= current_app.config["MAIL_LIMITE_DESTINATAIRE"]):
+        destinataire, _maintenant() - timedelta(hours=1), categorie,
+        _entreprise_de_l_envoi(categorie))
+    if total >= current_app.config[LIMITES[categorie]]:
         raise LimiteAtteinte("limite d'envoi atteinte")
+    if au_destinataire >= current_app.config["MAIL_LIMITE_DESTINATAIRE"]:
+        raise LimiteAtteinte("limite d'envoi atteinte", par_destinataire=True)
 
 
 def envoyer_email(destinataire: str, sujet: str, corps: str,
@@ -81,7 +94,8 @@ def envoyer_email(destinataire: str, sujet: str, corps: str,
     verifier_limite(destinataire, categorie)
     _transmettre(destinataire, sujet, corps)
     if _limites_actives():
-        noter_envoi(destinataire, _maintenant(), categorie)
+        noter_envoi(destinataire, _maintenant(), categorie,
+                    _entreprise_de_l_envoi(categorie))
 
 
 def _transmettre(destinataire: str, sujet: str, corps: str) -> None:

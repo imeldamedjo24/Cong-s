@@ -2,6 +2,7 @@
 import math
 import re
 import sqlite3
+from contextlib import nullcontext
 from datetime import datetime
 
 from app.db import entreprise_courante
@@ -89,13 +90,23 @@ def _verifier(db, compte_id, nom, email, role, solde_cp, solde_rtt):
     return nom, email
 
 
-def creer_compte(db, nom, email, role, solde_cp: float, solde_rtt: float) -> int:
-    """Crée un compte actif, sans mot de passe, et renvoie son id ; lève RegleViolee."""
+def _transaction(db, valider: bool):
+    """`with db` valide la transaction en sortant ; valider=False laisse l'appelant le faire
+    (l'import enregistre tout le fichier en une seule fois)."""
+    return db if valider else nullcontext()
+
+
+def creer_compte(db, nom, email, role, solde_cp: float, solde_rtt: float,
+                 valider: bool = True) -> int:
+    """Crée un compte actif, sans mot de passe, et renvoie son id ; lève RegleViolee.
+
+    Avec valider=False, l'adresse est réservée dans l'annuaire mais le compte n'est pas
+    encore validé : si l'appelant annule, il doit retirer l'adresse (retirer_email)."""
     nom, email = _verifier(db, None, nom, email, role, solde_cp, solde_rtt)
     # L'annuaire d'abord : il refuse une adresse déjà prise, même par une autre entreprise.
     inscrire_email(email, entreprise_courante())
     try:
-        with db:
+        with _transaction(db, valider):
             curseur = db.execute(
                 "INSERT INTO utilisateurs"
                 " (nom, email, role, solde_conges_payes, solde_rtt)"
@@ -114,7 +125,8 @@ def creer_compte(db, nom, email, role, solde_cp: float, solde_rtt: float) -> int
 def modifier_compte(db, compte_id, admin_id, nom, email, role, solde_cp, solde_rtt,
                     actif: bool,
                     solde_cp_initial: float | None = None,
-                    solde_rtt_initial: float | None = None) -> None:
+                    solde_rtt_initial: float | None = None,
+                    valider: bool = True) -> None:
     """Met à jour un compte ; lève RegleViolee.
 
     Un solde égal à sa valeur initiale (celle affichée dans le formulaire) n'est pas
@@ -136,7 +148,7 @@ def modifier_compte(db, compte_id, admin_id, nom, email, role, solde_cp, solde_r
         # Nouvelle adresse réservée d'abord ; l'ancienne n'est libérée qu'après la mise à jour.
         inscrire_email(email, entreprise_courante())
     try:
-        with db:
+        with _transaction(db, valider):
             db.execute(
                 "UPDATE utilisateurs SET nom = ?, email = ?, role = ?,"
                 " solde_conges_payes = COALESCE(?, solde_conges_payes),"

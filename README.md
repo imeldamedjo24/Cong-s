@@ -92,8 +92,9 @@ Dans une entreprise, la liste des employés existe déjà : l'administrateur l'e
   - adresse inconnue dans l'entreprise : le compte est créé avec le rôle et les soldes du fichier (à défaut, les soldes par défaut des paramètres), puis l'**invitation** part (valable 7 jours) ;
   - adresse déjà présente : le nom, le rôle et les soldes sont mis à jour, seulement pour les cases remplies ; un compte désactivé qui réapparaît est réactivé ;
   - case **« Désactiver les comptes qui ne sont plus dans le fichier »**, décochée par défaut (un fichier partiel ne doit pas bloquer tout le monde) : les comptes absents du fichier sont désactivés. L'administrateur qui importe n'est jamais désactivé ni rétrogradé.
-- **Lignes ignorées** : nom ou e-mail manquant ou invalide, rôle ou solde invalide, e-mail en double dans le fichier, ou déjà utilisé par une autre entreprise du site. Elles sont listées avec leur numéro (« Ligne 7 : Adresse e-mail invalide. ») ; les autres lignes sont traitées.
-- **Fichier refusé en entier** (mauvais format, pas en UTF-8, colonne obligatoire absente, fichier vide ou trop gros) : le message dit quoi corriger, et rien n'est modifié.
+- **Lignes ignorées** : nom ou e-mail manquant ou invalide, rôle ou solde invalide, e-mail en double dans le fichier, ou déjà utilisé par une autre entreprise du site (le message, « Cette adresse ne peut pas être ajoutée. », ne dit pas qu'elle existe ailleurs). Elles sont listées avec leur numéro (« Ligne 7 : Adresse e-mail invalide. ») ; les autres lignes sont traitées.
+- **Fichier refusé en entier** (mauvais format, pas en UTF-8, fichier illisible ou abîmé, colonne obligatoire absente, fichier vide, trop gros ou trop volumineux une fois décompressé, plus de 2 500 lignes lues en comptant les lignes vides) : le message dit quoi corriger, et rien n'est modifié.
+- **Tout ou rien** : l'import est enregistré en une seule fois. Si une erreur inattendue l'interrompt, rien n'est gardé (ni compte, ni adresse réservée) et la page invite à réessayer. Les invitations ne partent qu'après l'enregistrement.
 - **Compte rendu** : par exemple « 12 comptes créés, invitations envoyées », « 3 comptes mis à jour », « 2 comptes désactivés », « 1 ligne ignorée ».
 - **Invitations** : si certaines ne partent pas (limite d'envoi atteinte, erreur Gmail), les comptes sont quand même créés, « À activer », et le compte rendu les liste. Le bouton « Envoyer les invitations en attente » les enverra plus tard.
 
@@ -106,7 +107,7 @@ L'administrateur ne voit jamais les liens : l'application les envoie directement
 - **Invitation** : valable **7 jours**. **Réinitialisation** : valable **1 heure** ; l'ancien mot de passe reste valable tant que le lien n'est pas utilisé.
 - Sur la page **Mot de passe oublié**, la réponse est la même que l'adresse existe ou non. Un e-mail ne part que si le compte est actif.
 - Les e-mails commencent par « Bonjour, » et ne reprennent **aucun texte saisi** (ni nom, ni entreprise) : personne ne peut faire partir son propre message depuis l'adresse de l'application.
-- Les envois sont **limités**, par heure : 30 e-mails pour les pages publiques (inscription, mot de passe oublié) sur tout le site, **200** pour les envois demandés par un administrateur connecté (import, invitations en attente, boutons de la fiche), et 3 vers une même adresse dans tous les cas. Au-delà, rien ne part, le lien déjà reçu reste valable, et l'inscription comme la gestion des comptes invitent à réessayer dans une heure.
+- Les envois sont **limités**, par heure : 30 e-mails pour les pages publiques (inscription, mot de passe oublié) sur tout le site, **200 par entreprise** pour les envois demandés par un administrateur connecté (import, invitations en attente, boutons de la fiche), et 3 vers une même adresse dans tous les cas. Au-delà, rien ne part, le lien déjà reçu reste valable, et l'inscription comme la gestion des comptes invitent à réessayer dans une heure.
 - Désactiver un compte, changer son e-mail ou changer son mot de passe dans « Mon compte » annule le lien en attente.
 - Si l'envoi échoue, le compte (ou l'espace de l'entreprise) est quand même créé : corrigez la configuration, puis utilisez « Envoyer les invitations en attente », « Renvoyer l'invitation » ou « Mot de passe oublié ? ».
 - Tant qu'il n'est pas activé, un compte apparaît « À activer » et ne peut pas se connecter.
@@ -230,7 +231,7 @@ Ces variables ne valent que pour ce terminal : il faudra les redéfinir dans un 
 | `MAIL_EXPEDITEUR` | expéditeur complet, ex. `Congés <adresse@gmail.com>` (Gmail envoie depuis l'adresse authentifiée) | `Congés <MAIL_UTILISATEUR>` |
 | `MAIL_SERVEUR`, `MAIL_PORT` | serveur SMTP (avec STARTTLS) | `smtp.gmail.com`, `587` |
 | `MAIL_LIMITE_HEURE` | e-mails par heure pour tout le site, depuis les pages publiques | `30` |
-| `MAIL_LIMITE_ADMIN_HEURE` | e-mails par heure pour tout le site, demandés par un administrateur connecté | `200` |
+| `MAIL_LIMITE_ADMIN_HEURE` | e-mails par heure **et par entreprise**, demandés par un administrateur connecté | `200` |
 | `MAIL_LIMITE_DESTINATAIRE` | e-mails par heure vers une même adresse | `3` |
 | `CREER_DEMO` | créer « Démo » sur un site vide (`0`, `false` ou `non` : jamais) | `1` |
 
@@ -321,7 +322,7 @@ Toutes les règles sont vérifiées côté serveur.
 - **Mots de passe** hachés ; liens d'activation à usage unique, dont seule l'empreinte est enregistrée.
 - **Liens protégés** : l'en-tête `Referrer-Policy: same-origin` évite que l'adresse d'un lien parte vers un autre site, et la page d'activation n'est pas mise en cache.
 - **E-mails** : aucun texte libre dans le sujet ni le corps, et un nombre d'envois limité par heure (les pages publiques ne peuvent pas épuiser la limite des administrateurs).
-- **Import** : fichier limité à 1 Mo et 2 000 lignes ; chaque ligne passe par les mêmes contrôles que la fiche d'un compte.
+- **Import** : fichier limité à 1 Mo et 2 000 lignes (2 500 lues au plus, lignes vides comprises), un Excel à 10 Mo une fois décompressé (contre les « bombes » de compression) ; un fichier abîmé est refusé avec un message ; chaque ligne passe par les mêmes contrôles que la fiche d'un compte.
 - **Noms** : espaces et sauts de ligne réduits, 100 caractères maximum.
 - **En-tête** `X-Content-Type-Options: nosniff` sur toutes les réponses.
 - **Fichiers** vérifiés par leur extension et leurs premiers octets ; un justificatif n'est ouvert que par son auteur ou un manager de la même entreprise.
@@ -351,7 +352,8 @@ Toutes les règles sont vérifiées côté serveur.
 - **Inscriptions non limitées** et sans captcha : n'importe qui peut créer des espaces à la chaîne, et faire envoyer un e-mail (au texte fixe) à une adresse qui n'est pas la sienne.
 - Un espace abandonné n'est supprimé que si quelqu'un se réinscrit avec la même adresse, après expiration du lien (ou après 7 jours s'il n'y a pas de lien).
 - Une adresse e-mail n'appartient qu'à une seule entreprise : une personne travaillant pour deux entreprises a besoin de deux adresses.
-- L'inscription (comme la gestion des comptes et l'import) révèle qu'une adresse est déjà utilisée sur le site, sans dire dans quelle entreprise.
+- L'inscription (comme la fiche d'un compte) révèle qu'une adresse est déjà utilisée sur le site, sans dire dans quelle entreprise. L'import, qui traite 2 000 adresses d'un coup, répond seulement « Cette adresse ne peut pas être ajoutée. ».
+- **Risques acceptés pour ce projet d'apprentissage** : une entreprise créée exprès peut **réserver** des adresses en les important (leur vraie entreprise ne pourra plus les ajouter ; aucune libération automatique), et faire partir jusqu'à 200 invitations par heure vers des adresses de son choix depuis le compte Gmail du site, ce qui peut dépasser le quota quotidien de Gmail. Il faudrait, pour un vrai service, vérifier les entreprises inscrites ou plafonner les envois de tout le site.
 - L'import envoie les invitations pendant la requête : avec Gmail, une longue liste peut prendre du temps (environ une seconde par e-mail). Après une erreur d'envoi, les invitations suivantes ne sont pas tentées : elles restent « en attente ».
 
 **Congés**
@@ -365,7 +367,7 @@ Toutes les règles sont vérifiées côté serveur.
 **Sécurité**
 
 - Pas de jetons CSRF : la protection repose sur les cookies `SameSite=Lax`.
-- La limite d'envoi des pages publiques est **commune** à tout le site : en l'épuisant (30 e-mails en une heure), quelqu'un peut bloquer les inscriptions et les réinitialisations des autres pendant une heure. Les invitations des administrateurs ont leur propre limite (200 par heure), elle aussi commune à toutes les entreprises.
+- La limite d'envoi des pages publiques est **commune** à tout le site : en l'épuisant (30 e-mails en une heure), quelqu'un peut bloquer les inscriptions et les réinitialisations des autres pendant une heure. Les invitations des administrateurs ont leur propre limite, **par entreprise** (200 par heure) : une entreprise ne peut pas bloquer celles des autres.
 - Quelqu'un qui connaît une adresse peut encore lui faire envoyer 3 e-mails par heure avec « Mot de passe oublié » (chaque envoi annule le lien précédent).
 - Des demandes exactement simultanées peuvent dépasser un peu ces limites.
 - La réponse à « Mot de passe oublié » est identique, mais elle est plus lente quand un e-mail part réellement.

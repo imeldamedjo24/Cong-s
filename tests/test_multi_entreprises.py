@@ -120,7 +120,7 @@ def test_connexion_dans_une_autre_entreprise(app, client):
 def test_e_mail_d_une_autre_entreprise_refuse_a_la_creation(app, admin):
     autre_entreprise(app)
     reponse = importer(admin, fichier_csv("Zoé; ZOE@autre.example ;salarié;25;10"))
-    assert ("Ligne 2 : Cet e-mail est déjà utilisé par une autre entreprise du site."
+    assert ("Ligne 2 : Cette adresse ne peut pas être ajoutée."
             in html.unescape(reponse.get_data(as_text=True)))
     with dans_entreprise(app) as db:
         assert db.execute("SELECT 1 FROM utilisateurs WHERE email = 'zoe@autre.example'"

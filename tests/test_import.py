@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 import openpyxl
+from werkzeug.security import generate_password_hash
 import pytest
 
 from app.emails import EnvoiImpossible
@@ -429,7 +430,7 @@ def test_e_mail_d_une_autre_entreprise_refuse_sans_rien_changer(admin, app):
     avant_autre = photo(app, autre_id)
     avant = photo(app)
     page = texte(importer(admin, fichier_csv("Zoé; ZOE@autre.example ;;;")))
-    assert "Ligne 2 : Cet e-mail est déjà utilisé par une autre entreprise du site." in page
+    assert "Ligne 2 : Cette adresse ne peut pas être ajoutée." in page
     assert photo(app) == avant
     assert photo(app, autre_id) == avant_autre
     assert emails(app) == []
@@ -654,3 +655,218 @@ def test_nouvelle_entreprise_importe_sa_liste(app):
     assert lire(app, "leo@atelier.example", 2)["solde_conges_payes"] == 25
     assert lire(app, "leo@atelier.example") is None  # rien dans la démo
 
+
+
+# ---------- Fichiers piégés ou abîmés (revue, round 1) ----------
+
+def remplacer_dans_le_zip(contenu: bytes, remplacements: dict, retirer=()) -> bytes:
+    """Le même classeur, avec certains fichiers internes remplacés ou retirés."""
+    import zipfile
+    entree, sortie = zipfile.ZipFile(io.BytesIO(contenu)), io.BytesIO()
+    with zipfile.ZipFile(sortie, "w", zipfile.ZIP_DEFLATED) as zip_sortie:
+        for info in entree.infolist():
+            if info.filename in retirer:
+                continue
+            donnees = remplacements.get(info.filename, entree.read(info.filename))
+            zip_sortie.writestr(info.filename, donnees)
+        for nom, donnees in remplacements.items():  # fichiers ajoutés
+            if nom not in entree.namelist():
+                zip_sortie.writestr(nom, donnees)
+    return sortie.getvalue()
+
+
+FEUILLE = "xl/worksheets/sheet1.xml"
+ENTETE_FEUILLE = ('<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns='
+                  '"http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                  '<row r="1"><c r="A1" t="inlineStr"><is><t>Nom</t></is></c>'
+                  '<c r="B1" t="inlineStr"><is><t>E-mail</t></is></c></row>')
+
+
+def feuille_creuse(lignes_vides: int) -> bytes:
+    """Un classeur sans <dimension>, avec une foule de lignes vides après les en-têtes."""
+    xml = (ENTETE_FEUILLE + "<row/>" * lignes_vides + "</sheetData></worksheet>").encode()
+    return remplacer_dans_le_zip(classeur(["Nom", "E-mail"]), {FEUILLE: xml})
+
+
+def refuse_le_fichier(admin, app, contenu, message, nom="liste.xlsx"):
+    avant = photo(app)
+    reponse = importer(admin, contenu, nom=nom)
+    assert reponse.status_code == 400
+    assert message in texte(reponse)
+    assert photo(app) == avant and emails(app) == []
+
+
+def test_feuille_creuse_refusee_vite(admin, app):
+    import time
+    contenu = feuille_creuse(150_000)  # moins de 10 Mo une fois décompressée
+    debut = time.monotonic()
+    refuse_le_fichier(admin, app, contenu, "Le fichier dépasse 2 000 lignes")
+    assert time.monotonic() - debut < 2
+
+
+def test_bombe_xlsx_refusee_avant_la_lecture(admin, app):
+    import time
+    contenu = feuille_creuse(3_000_000)  # 18 Mo décompressés, quelques dizaines de Ko
+    assert len(contenu) < 1024 * 1024
+    debut = time.monotonic()
+    refuse_le_fichier(admin, app, contenu, "Le fichier Excel est trop volumineux")
+    assert time.monotonic() - debut < 2
+
+
+def test_taux_de_compression_extreme_refuse():
+    contenu = remplacer_dans_le_zip(classeur(["Nom", "E-mail"]),
+                                    {"xl/remplissage.xml": b" " * 5_000_000})
+    with pytest.raises(RegleViolee, match="trop volumineux"):
+        lire_fichier("liste.xlsx", contenu)
+
+
+def test_lignes_vides_en_trop_dans_un_csv_refusees():
+    contenu = fichier_csv("Chloé;chloe@conges.local", *[""] * 3000, entetes="Nom;E-mail")
+    with pytest.raises(RegleViolee, match="Le fichier dépasse 2 000 lignes"):
+        lire_fichier("liste.csv", contenu)
+
+
+def test_quelques_lignes_vides_restent_acceptees():
+    contenu = fichier_csv(*[""] * 100, "Chloé;chloe@conges.local", entetes="Nom;E-mail")
+    assert len(lire_fichier("liste.csv", contenu)) == 1
+
+
+@pytest.mark.parametrize("contenu", [
+    # Guillemet jamais fermé, suivi d'un long texte.
+    fichier_csv('"Bob;bob@conges.local', "x" * 200_000, entetes="Nom;E-mail"),
+    # Un champ démesuré.
+    fichier_csv("y" * 50_000 + ";bob@conges.local", entetes="Nom;E-mail"),
+])
+def test_csv_mal_forme_refuse_proprement(admin, app, contenu):
+    refuse_le_fichier(admin, app, contenu, "Le fichier CSV est illisible", nom="liste.csv")
+
+
+@pytest.mark.parametrize("remplacements, retirer", [
+    ({FEUILLE: (ENTETE_FEUILLE + "<row><c r=").encode()}, ()),           # XML abîmé
+    ({FEUILLE: b"pas du xml"}, ()),
+    ({}, (FEUILLE,)),                                                    # feuille absente
+    ({"xl/workbook.xml": b'<?xml version="1.0"?><workbook xmlns="http://schemas.'
+      b'openxmlformats.org/spreadsheetml/2006/main"><sheets/></workbook>'}, ()),  # aucune feuille
+    ({}, ("[Content_Types].xml",)),
+])
+def test_xlsx_abime_refuse_proprement(admin, app, remplacements, retirer):
+    contenu = remplacer_dans_le_zip(classeur(["Nom", "E-mail"], ["Chloé", "c@x.org"]),
+                                    remplacements, retirer)
+    refuse_le_fichier(admin, app, contenu, "Le fichier Excel est illisible")
+
+
+def test_colonne_e_mail_loin_a_droite():
+    entetes = [f"Colonne {n}" for n in range(120)] + ["Nom", "E-mail"]
+    contenu = classeur(entetes, [""] * 120 + ["Chloé", "chloe@conges.local"])
+    (ligne,) = lire_fichier("liste.xlsx", contenu)
+    assert (ligne["nom"], ligne["email"]) == ("Chloé", "chloe@conges.local")
+
+
+def test_separateur_detecte_sur_la_premiere_ligne_remplie():
+    contenu = b"\r\n\r\nNom,E-mail\r\nChlo\xc3\xa9,chloe@conges.local\r\n"
+    (ligne,) = lire_fichier("liste.csv", contenu)
+    assert (ligne["nom"], ligne["email"]) == ("Chloé", "chloe@conges.local")
+
+
+def test_prenom_sans_nom_ligne_refusee(admin, app):
+    contenu = fichier_csv("Bob;;bob@conges.local", "Chloé;Martin;chloe@conges.local",
+                          entetes="Prénom;Nom;E-mail")
+    page = texte(importer(admin, contenu))
+    assert "Ligne 2 : Le nom est obligatoire." in page
+    assert lire(app, "bob@conges.local") is None
+    assert lire(app, "chloe@conges.local")["nom"] == "Chloé Martin"
+
+
+# ---------- Synchronisation tout ou rien ----------
+
+def test_panne_en_cours_d_import_rien_n_est_garde(admin, app, monkeypatch):
+    import sqlite3
+    from app import import_employes
+    vraie, appels = import_employes.creer_compte, []
+
+    def en_panne_au_troisieme(*args, **kwargs):
+        appels.append(args[2])
+        if len(appels) == 3:
+            raise sqlite3.OperationalError("database is locked")
+        return vraie(*args, **kwargs)
+
+    monkeypatch.setattr(import_employes, "creer_compte", en_panne_au_troisieme)
+    avant = photo(app)
+    contenu = fichier_csv(CHLOE, "Alice;alice@conges.local;;30;", DAVID,
+                          "Emma;emma@conges.local;;;")
+    reponse = importer(admin, contenu, desactiver=True)
+    assert reponse.status_code == 500
+    assert "rien n'a été modifié" in texte(reponse)
+    assert appels == ["chloe@conges.local", "david@conges.local", "emma@conges.local"]
+    assert photo(app) == avant  # ni compte, ni mise à jour, ni désactivation, ni annuaire
+    assert emails(app) == []
+
+
+def test_les_invitations_partent_apres_l_enregistrement(admin, app, monkeypatch):
+    vus = []
+
+    def transmettre(destinataire, sujet, corps):
+        # Au moment de l'envoi, le compte est déjà enregistré (visible d'une autre connexion).
+        vus.append(lire(app, destinataire) is not None)
+
+    monkeypatch.setattr("app.emails._transmettre", transmettre)
+    importer(admin, fichier_csv(CHLOE, DAVID))
+    assert vus == [True, True]
+
+
+# ---------- Adresse d'une autre entreprise : message neutre ----------
+
+def test_adresse_d_une_autre_entreprise_message_neutre(admin, app):
+    with app.app_context():
+        autre_id = creer_entreprise("Autre")
+        inscrire_email("zoe@autre.example", autre_id)
+    page = texte(importer(admin, fichier_csv("Zoé;zoe@autre.example;;;")))
+    assert "Ligne 2 : Cette adresse ne peut pas être ajoutée." in page
+    assert "autre entreprise" not in page
+
+
+# ---------- Limites d'envoi par entreprise et par destinataire ----------
+
+def test_quota_des_administrateurs_par_entreprise(admin, app):
+    limiter(app, admin=2)
+    with app.app_context():
+        autre_id = creer_entreprise("Autre")
+    with dans_entreprise(app, autre_id) as db:
+        db.execute("INSERT INTO utilisateurs (nom, email, mot_de_passe_hash, role,"
+                   " solde_conges_payes, solde_rtt) VALUES ('Ada', 'ada@autre.example', ?,"
+                   " 'admin', 0, 0)", (generate_password_hash("ada-secret-2026"),))
+        db.commit()
+        inscrire_email("ada@autre.example", autre_id)
+    page = texte(importer(admin, fichier_csv(CHLOE, DAVID, "Emma;emma@conges.local;;;")))
+    assert "3 comptes créés, 2 invitations envoyées" in page
+    # L'autre entreprise a son propre quota : la démo ne l'a pas entamé.
+    autre = app.test_client()
+    autre.post("/connexion", data={"email": "ada@autre.example",
+                                   "mot_de_passe": "ada-secret-2026"})
+    page = texte(importer(autre, fichier_csv("Léo;leo@autre.example;;;",
+                                             "Max;max@autre.example;;;")))
+    assert "2 comptes créés, invitations envoyées" in page
+
+
+def test_ancienne_table_des_envois_completee_avec_l_entreprise(app, tmp_path):
+    from app import create_app
+    with app.app_context(), get_plateforme() as plateforme:
+        plateforme.execute("DROP TABLE envois")
+        plateforme.execute("CREATE TABLE envois (destinataire TEXT NOT NULL,"
+                           " moment TEXT NOT NULL, categorie TEXT NOT NULL DEFAULT 'public')")
+    autre = create_app({"TESTING": True, "DOSSIER_DONNEES": str(tmp_path)})
+    with autre.app_context():
+        colonnes = [c["name"] for c in get_plateforme().execute("PRAGMA table_info(envois)")]
+    assert "entreprise_id" in colonnes
+
+
+def test_limite_par_destinataire_message_distinct(admin, app):
+    limiter(app)
+    app.config["MAIL_LIMITE_DESTINATAIRE"] = 0
+    page = texte(importer(admin, fichier_csv(CHLOE)))
+    assert "1 compte créé, aucune invitation envoyée" in page
+    assert TROP_D_ENVOIS not in page
+    assert "déjà reçu plusieurs e-mails dans l'heure" in page
+    page = texte(admin.post("/admin/invitations-en-attente", follow_redirects=True))
+    assert TROP_D_ENVOIS not in page
+    assert "déjà reçu plusieurs e-mails dans l'heure" in page

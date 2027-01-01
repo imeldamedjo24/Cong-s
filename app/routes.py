@@ -37,6 +37,8 @@ MESSAGE_ECHEC_ENVOI = ("L'e-mail n'a pas pu être envoyé à {}. Vérifiez la co
                        "l'envoi des e-mails, puis réessayez.")
 
 MESSAGE_LIMITE = "Trop d'e-mails envoyés en peu de temps : réessayez dans une heure."
+MESSAGE_LIMITE_DESTINATAIRE = ("Certaines adresses ont déjà reçu plusieurs e-mails dans "
+                               "l'heure : réessayez plus tard pour elles.")
 
 MESSAGE_DEJA_INSCRIT = ("Cet e-mail est déjà utilisé. Connectez-vous ou utilisez "
                         "« Mot de passe oublié ? ».")
@@ -572,7 +574,7 @@ def _page_import(statut=200, erreur=None, rendu=None):
     return render_template(
         "import.html", erreur=erreur, rendu=rendu,
         resume=import_employes.resume(rendu) if rendu else [],
-        message_limite=MESSAGE_LIMITE,
+        message_limite=MESSAGE_LIMITE, message_destinataire=MESSAGE_LIMITE_DESTINATAIRE,
     ), statut
 
 
@@ -591,9 +593,12 @@ def importer_la_liste():
         lignes = import_employes.lire_fichier(nom, contenu)
     except RegleViolee as erreur:  # fichier refusé en entier : rien n'est modifié
         return _page_import(400, str(erreur))
-    rendu = import_employes.synchroniser(
-        get_db(), lignes, utilisateur_courant()["id"],
-        desactiver_absents="desactiver_absents" in request.form)
+    try:
+        rendu = import_employes.synchroniser(
+            get_db(), lignes, utilisateur_courant()["id"],
+            desactiver_absents="desactiver_absents" in request.form)
+    except import_employes.ImportInterrompu as erreur:  # tout a été annulé
+        return _page_import(500, str(erreur))
     return _page_import(rendu=rendu)
 
 
@@ -621,6 +626,8 @@ def invitations_en_attente():
               else f"{envoyees} invitations envoyées.", "succes")
     if rendu.limite_atteinte:
         flash(MESSAGE_LIMITE, "erreur")
+    elif rendu.limite_destinataire:
+        flash(MESSAGE_LIMITE_DESTINATAIRE, "erreur")
     elif rendu.non_invites:
         flash(MESSAGE_ECHEC_ENVOI.format(", ".join(rendu.non_invites)), "erreur")
     return redirect(url_for("routes.admin"))
