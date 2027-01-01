@@ -1,3 +1,4 @@
+import io
 import re
 from contextlib import contextmanager
 
@@ -59,3 +60,20 @@ def lien_recu(app, destinataire):
     """Le lien du dernier e-mail reçu par `destinataire`."""
     corps = [m for m in emails(app) if m["destinataire"] == destinataire][-1]["corps"]
     return re.search(r"https?://\S+/activer/\d+/[\w-]+", corps)[0]
+
+
+ENTETES = "Nom;E-mail;Rôle;Congés payés;RTT"
+
+
+def fichier_csv(*lignes, entetes=ENTETES) -> bytes:
+    """Un fichier CSV d'employés : les en-têtes puis une ligne par texte."""
+    return "\r\n".join([entetes, *lignes]).encode("utf-8") + b"\r\n"
+
+
+def importer(client, contenu: bytes, nom="employes.csv", desactiver=False, **options):
+    """Envoie le fichier sur la page d'import, comme le formulaire."""
+    donnees = {"fichier": (io.BytesIO(contenu), nom)}
+    if desactiver:
+        donnees["desactiver_absents"] = "on"
+    return client.post("/admin/import", data=donnees, content_type="multipart/form-data",
+                       **options)

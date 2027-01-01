@@ -2,17 +2,17 @@ import re
 from calendar import monthrange
 from datetime import date, timedelta
 
-from flask import (Blueprint, abort, current_app, flash, redirect, render_template, request,
-                   send_from_directory, session, url_for)
+from flask import (Blueprint, Response, abort, current_app, flash, redirect,
+                   render_template, request, send_from_directory, session, url_for)
 
 from app.activation import MESSAGE_LIEN_INVALIDE, activer, compte_pour_jeton
-from app.admin import (ROLES, creer_compte, email_valide, get_compte, lire_solde,
-                       lister_comptes, modifier_compte,
-                       verifier_identite)
+from app.admin import (ROLES, comptes_a_inviter, email_valide, get_compte, lire_solde,
+                       lister_comptes, modifier_compte, verifier_identite)
 from app.auth import (changer_mot_de_passe, connexion_requise, role_requis,
                       utilisateur_courant, verifier_identifiants)
 from app.db import (dossier_entreprise, dossier_uploads, entreprise_courante, get_db,
                     utiliser_entreprise)
+from app import import_employes
 from app.demandes import (absences_entre, annuler, autres_absents, creer_demande, decider,
                           demandes_de, demandes_en_attente, decisions_depuis,
                           demandes_traitees, get_demande, horodatage, ids_nouvelles_demandes,
@@ -233,6 +233,8 @@ def page_introuvable(_erreur):
 
 @bp.app_errorhandler(413)
 def requete_trop_grosse(_erreur):
+    if request.endpoint == "routes.importer_la_liste":
+        return _page_import(413, import_employes.MESSAGE_TROP_GROS)
     if request.endpoint == "routes.changer_le_logo":
         flash(MESSAGE_LOGO_TROP_GROS, "erreur")
         return redirect(url_for("routes.parametres"))
@@ -511,29 +513,19 @@ def _nombre(solde: float) -> str:
     return formater_jours(solde).removesuffix(" j")
 
 
-def _saisie_nouveau_compte():
-    """Le formulaire de création, prérempli avec les soldes par défaut de l'entreprise."""
-    defauts = get_parametres(get_db())
-    return {"role": "salarie",
-            "solde_conges_payes": _nombre(defauts["solde_conges_payes"]),
-            "solde_rtt": _nombre(defauts["solde_rtt"])}
-
-
-def _page_admin(statut=200, erreur=None, saisie=None):
+def _page_admin():
+    db = get_db()
     return render_template(
-        "admin.html",
-        comptes=lister_comptes(get_db()),
-        roles=ROLES,
-        erreur=erreur,
-        saisie=saisie or _saisie_nouveau_compte(),
-    ), statut
+        "admin.html", comptes=lister_comptes(db), roles=ROLES,
+        nombre_a_inviter=len(comptes_a_inviter(db)),
+    )
 
 
 def _envoyer_lien_au_compte(compte, message_succes):
     """Envoie invitation ou réinitialisation selon le compte, et affiche le résultat."""
     invitation = compte["mot_de_passe_hash"] is None
     try:
-        envoyer_lien(get_db(), compte, invitation)
+        envoyer_lien(get_db(), compte, invitation, categorie="admin")
     except EnvoiImpossible as erreur:
         current_app.logger.error("Envoi impossible (%s)", erreur)
         if isinstance(erreur, LimiteAtteinte):
@@ -576,20 +568,61 @@ def admin():
     return _page_admin()
 
 
-@bp.route("/admin/comptes", methods=["POST"])
+def _page_import(statut=200, erreur=None, rendu=None):
+    return render_template(
+        "import.html", erreur=erreur, rendu=rendu,
+        resume=import_employes.resume(rendu) if rendu else [],
+        message_limite=MESSAGE_LIMITE,
+    ), statut
+
+
+@bp.route("/admin/import")
 @role_requis("admin")
-def nouveau_compte():
-    saisie = _saisie_compte()
+def importer():
+    return _page_import()
+
+
+@bp.route("/admin/import", methods=["POST"])
+@role_requis("admin")
+def importer_la_liste():
+    envoye = request.files.get("fichier")
+    nom, contenu = (envoye.filename, envoye.read()) if envoye else ("", b"")
     try:
-        compte_id = creer_compte(
-            get_db(), saisie["nom"], saisie["email"], saisie["role"],
-            lire_solde(saisie["solde_conges_payes"]), lire_solde(saisie["solde_rtt"]),
-        )
-    except RegleViolee as erreur:
-        return _page_admin(400, str(erreur), saisie)
-    # Le compte reste créé même si l'envoi échoue : on peut renvoyer l'invitation ensuite.
-    _envoyer_lien_au_compte(get_compte(get_db(), compte_id),
-                            "Compte créé. Une invitation a été envoyée à {}.")
+        lignes = import_employes.lire_fichier(nom, contenu)
+    except RegleViolee as erreur:  # fichier refusé en entier : rien n'est modifié
+        return _page_import(400, str(erreur))
+    rendu = import_employes.synchroniser(
+        get_db(), lignes, utilisateur_courant()["id"],
+        desactiver_absents="desactiver_absents" in request.form)
+    return _page_import(rendu=rendu)
+
+
+@bp.route("/admin/import/modele.csv")
+@role_requis("admin")
+def modele_import():
+    # BOM en tête : Excel reconnaît alors l'UTF-8 (accents).
+    return Response(
+        "\ufeff" + import_employes.MODELE, mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=modele-import.csv"})
+
+
+@bp.route("/admin/invitations-en-attente", methods=["POST"])
+@role_requis("admin")
+def invitations_en_attente():
+    db = get_db()
+    comptes = comptes_a_inviter(db)
+    if not comptes:
+        flash("Aucune invitation en attente.", "info")
+        return redirect(url_for("routes.admin"))
+    rendu = import_employes.CompteRendu()
+    envoyees = import_employes.inviter(db, comptes, rendu)
+    if envoyees:
+        flash(f"{envoyees} invitation envoyée." if envoyees == 1
+              else f"{envoyees} invitations envoyées.", "succes")
+    if rendu.limite_atteinte:
+        flash(MESSAGE_LIMITE, "erreur")
+    elif rendu.non_invites:
+        flash(MESSAGE_ECHEC_ENVOI.format(", ".join(rendu.non_invites)), "erreur")
     return redirect(url_for("routes.admin"))
 
 

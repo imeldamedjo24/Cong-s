@@ -1,5 +1,7 @@
 """Envoi des liens par e-mail et « Mot de passe oublié »."""
+import csv
 import html
+import io
 import re
 import smtplib
 from datetime import datetime, timedelta
@@ -12,15 +14,15 @@ from app.activation import compte_pour_jeton
 from app.db import get_db
 from app.plateforme import get_plateforme
 from app.emails import EnvoiImpossible, envoyer_email
-from tests.conftest import connecter, dans_entreprise, emails, lien_recu
+from tests.conftest import (connecter, dans_entreprise, emails, fichier_csv, importer,
+                            lien_recu)
 
 REPONSE_OUBLI = ("Si un compte actif correspond à cette adresse, "
                  "un e-mail vient de lui être envoyé.")
 ECHEC = ("L'e-mail n'a pas pu être envoyé à {}. "
          "Vérifiez la configuration de l'envoi des e-mails, puis réessayez.")
 SECRET = "mon-secret-2026"
-CHLOE = {"nom": "Chloé", "email": "chloe@conges.local", "role": "salarie",
-         "solde_conges_payes": "25", "solde_rtt": "10"}
+CHLOE = fichier_csv("Chloé;chloe@conges.local;salarié;25;10")
 
 
 @pytest.fixture
@@ -59,7 +61,7 @@ def choisir(client, lien):
 
 
 def test_invitation_envoyee_puis_activation_et_connexion(app, admin):
-    admin.post("/admin/comptes", data=CHLOE)
+    importer(admin, CHLOE)
     (message,) = emails(app)
     assert message["destinataire"] == "chloe@conges.local"
     assert message["sujet"] == "Votre compte Congés"
@@ -78,7 +80,7 @@ def test_invitation_envoyee_puis_activation_et_connexion(app, admin):
 
 
 def test_l_admin_ne_voit_jamais_le_lien(app, admin):
-    pages = [admin.post("/admin/comptes", data=CHLOE, follow_redirects=True)]
+    pages = [importer(admin, CHLOE)]
     pages.append(envoyer_depuis_l_admin(app, admin, "chloe@conges.local"))
     pages.append(envoyer_depuis_l_admin(app, admin, "alice@conges.local"))
     pages.append(admin.get("/admin"))
@@ -257,9 +259,9 @@ def en_panne(*args, **kwargs):
 
 def test_echec_a_la_creation(app, admin, monkeypatch):
     configurer_smtp(app, monkeypatch, en_panne)
-    page = texte(admin.post("/admin/comptes", data=CHLOE, follow_redirects=True))
-    assert ECHEC.format("chloe@conges.local") in page
-    assert "Une invitation a été envoyée" not in page
+    page = texte(importer(admin, CHLOE))
+    assert "L'envoi des e-mails a échoué : vérifiez sa configuration." in page
+    assert "1 compte créé, aucune invitation envoyée" in page
     compte = lire(app, "chloe@conges.local")
     assert (compte["jeton_activation"], compte["jeton_expire_le"]) == (None, None)
 
@@ -307,9 +309,10 @@ def test_destinataire_avec_saut_de_ligne(app, monkeypatch, destinataire):
     "a@example.org,b@example.org", "a@example.org; b@example.org", "<a@example.org>",
     "a b@example.org", "sans-arobase", "a@@example.org", "a@example.org\nb"])
 def test_adresse_invalide_refusee_a_la_creation(app, admin, email):
-    reponse = admin.post("/admin/comptes", data={**CHLOE, "email": email})
-    assert reponse.status_code == 400
-    assert "Adresse e-mail invalide." in texte(reponse)
+    contenu = io.StringIO()
+    csv.writer(contenu, delimiter=";").writerows([["Nom", "E-mail"], ["Chloé", email]])
+    reponse = importer(admin, contenu.getvalue().encode())
+    assert "Ligne 2 : Adresse e-mail invalide." in texte(reponse)
     assert emails(app) == []
 
 
@@ -456,8 +459,9 @@ TROP_D_ENVOIS = "Trop d'e-mails envoyés en peu de temps : réessayez dans une h
 
 
 def test_limite_atteinte_message_clair_a_la_creation_et_au_renvoi(app, admin):
-    limiter(app, heure=0)
-    pages = [texte(admin.post("/admin/comptes", data=CHLOE, follow_redirects=True)),
+    limiter(app)
+    app.config["MAIL_LIMITE_ADMIN_HEURE"] = 0
+    pages = [texte(importer(admin, CHLOE)),
              texte(envoyer_depuis_l_admin(app, admin, "alice@conges.local"))]
     for page in pages:
         assert TROP_D_ENVOIS in page
@@ -468,3 +472,69 @@ def test_limite_atteinte_oubli_reste_neutre(app, client):
     limiter(app, heure=0)
     page = texte(oublie(client, "alice@conges.local"))
     assert REPONSE_OUBLI in page and TROP_D_ENVOIS not in page
+
+
+# Limite propre aux envois déclenchés par un administrateur connecté.
+def envoyer_admin(app, destinataire):
+    with app.app_context():
+        envoyer_email(destinataire, "Objet", "Corps", "admin")
+
+
+def test_limite_admin_par_defaut(app):
+    assert app.config["MAIL_LIMITE_ADMIN_HEURE"] == 200
+
+
+def test_limite_admin_distincte_de_la_limite_publique(app):
+    limiter(app, heure=2)
+    app.config["MAIL_LIMITE_ADMIN_HEURE"] = 3
+    envoyer(app, "a@conges.local")
+    envoyer(app, "b@conges.local")
+    refuse(app, "c@conges.local")  # limite publique atteinte
+    for adresse in ("d@conges.local", "e@conges.local", "f@conges.local"):
+        envoyer_admin(app, adresse)  # la limite admin n'est pas touchée
+    with pytest.raises(EnvoiImpossible, match="limite d'envoi atteinte"):
+        envoyer_admin(app, "g@conges.local")
+    assert len(emails(app)) == 5
+
+
+def test_envois_admin_ne_bloquent_pas_les_pages_publiques(app):
+    limiter(app, heure=1)
+    app.config["MAIL_LIMITE_ADMIN_HEURE"] = 5
+    for adresse in ("a@conges.local", "b@conges.local", "c@conges.local"):
+        envoyer_admin(app, adresse)
+    envoyer(app, "d@conges.local")
+    refuse(app, "e@conges.local")
+
+
+def test_limite_par_destinataire_commune_aux_deux_categories(app):
+    limiter(app, destinataire=2)
+    envoyer(app)
+    envoyer_admin(app, "chloe@conges.local")
+    with pytest.raises(EnvoiImpossible, match="limite d'envoi atteinte"):
+        envoyer_admin(app, "chloe@conges.local")
+    refuse(app)
+
+
+def test_boutons_de_la_fiche_utilisent_la_limite_admin(app, admin):
+    limiter(app, heure=0)
+    app.config["MAIL_LIMITE_ADMIN_HEURE"] = 1
+    page = texte(envoyer_depuis_l_admin(app, admin, "alice@conges.local"))
+    assert "Lien de réinitialisation envoyé à alice@conges.local." in page
+    page = texte(envoyer_depuis_l_admin(app, admin, "ines@conges.local"))
+    assert TROP_D_ENVOIS in page
+
+
+def test_plateforme_sans_colonne_categorie_completee_au_demarrage(app, tmp_path):
+    with app.app_context(), get_plateforme() as plateforme:
+        plateforme.execute("DROP TABLE envois")
+        plateforme.execute("CREATE TABLE envois (destinataire TEXT NOT NULL,"
+                           " moment TEXT NOT NULL)")
+        plateforme.execute("INSERT INTO envois VALUES ('ancien@conges.local', ?)",
+                           (MIDI.isoformat(),))
+    autre = create_app({"TESTING": True, "DOSSIER_DONNEES": str(tmp_path)})
+    with autre.app_context():
+        lignes = [tuple(r) for r in get_plateforme().execute(
+            "SELECT destinataire, categorie FROM envois")]
+    assert lignes == [("ancien@conges.local", "public")]
+    limiter(autre, heure=1)
+    refuse(autre, "autre@conges.local")  # l'ancien envoi compte comme public

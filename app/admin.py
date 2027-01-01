@@ -2,6 +2,7 @@
 import math
 import re
 import sqlite3
+from datetime import datetime
 
 from app.db import entreprise_courante
 from app.plateforme import MESSAGE_EMAIL_PRIS, inscrire_email, retirer_email
@@ -43,6 +44,15 @@ def verifier_solde(solde: float) -> None:
 
 def lister_comptes(db):
     return db.execute("SELECT * FROM utilisateurs ORDER BY nom COLLATE NOCASE, id").fetchall()
+
+
+def comptes_a_inviter(db):
+    """Comptes actifs jamais activés dont le lien manque ou a expiré."""
+    maintenant = datetime.now().isoformat(timespec="seconds")
+    return db.execute(
+        "SELECT * FROM utilisateurs WHERE actif = 1 AND mot_de_passe_hash IS NULL"
+        " AND (jeton_expire_le IS NULL OR jeton_expire_le <= ?)"
+        " ORDER BY nom COLLATE NOCASE, id", (maintenant,)).fetchall()
 
 
 def get_compte(db, compte_id):

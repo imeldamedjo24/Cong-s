@@ -19,7 +19,8 @@ from werkzeug.security import generate_password_hash
 from app.db import UTILISATEURS_INITIAUX, dossier_entreprise, dossier_uploads, get_db
 from app.demandes import creer_demande, decider
 from app.plateforme import creer_entreprise, get_plateforme, inscrire_email
-from tests.conftest import connecter, dans_entreprise, emails, lien_recu
+from tests.conftest import (connecter, dans_entreprise, emails, fichier_csv, importer,
+                            lien_recu)
 
 AUJOURD_HUI = date(2026, 12, 30)
 CALENDRIER = "/manager/calendrier?mois=2027-03"
@@ -334,9 +335,14 @@ def toutes_les_requetes(ent, autre, role):
         ("post", "/salarie/demandes",
          {"type": "rtt", "date_debut": "2027-04-05", "date_fin": "2027-04-05",
           "motif": f"Nouveau {ent.marque}"}, statut(302, 403, 403)),
-        ("post", "/admin/comptes",
-         formulaire_compte(ent, email=f"neuf@{ent.marque.lower()}.example"),
-         statut(403, 403, 302)),
+        ("get", "/admin/import", None, statut(403, 403, 200)),
+        ("get", "/admin/import/modele.csv", None, statut(403, 403, 200)),
+        # Une adresse neuve et une adresse de l'autre entreprise (ligne refusée).
+        ("post", "/admin/import", {"fichier": (io.BytesIO(fichier_csv(
+            f"Neuf {ent.marque};neuf@{ent.marque.lower()}.example;salarié;20;5",
+            f"Pris {ent.marque};{autre.comptes['salarie'][0]};manager;1;1")),
+            "employes.csv")}, statut(403, 403, 200)),
+        ("post", "/admin/invitations-en-attente", None, statut(403, 403, 302)),
         ("post", "/admin/types", {"libelle": f"Nouveau type {ent.marque}",
                                   "couleur": "ciel", "decompte": "aucun"},
          statut(403, 403, 302)),
@@ -642,3 +648,30 @@ def test_la_session_ne_change_jamais_d_entreprise(app, camps):
         page = client.get("/salarie")
         assert f"preuve1-{ent.marque}.pdf" in page.get_data(as_text=True), url
         verifier_sans_fuite(page, autre)
+
+
+def test_import_reste_dans_son_entreprise(app, camps):
+    """Comptes créés chez soi, lien vers sa base ; l'adresse de l'autre est refusée."""
+    ent, autre = camps
+    avant = photo(app, autre)
+    neuf = f"neuf@{ent.marque.lower()}.example"
+    pris = autre.comptes["salarie"][0]
+    # Le bouton des invitations en attente ne vise que ses propres comptes à activer.
+    client_de(app, ent, "admin").post("/admin/invitations-en-attente")
+    destinataires = {m["destinataire"] for m in emails(app)}
+    assert ent.a_activer in destinataires and autre.a_activer not in destinataires
+    page = importer(client_de(app, ent, "admin"), fichier_csv(
+        f"Neuf {ent.marque};{neuf};;;", f"Pris;{pris};admin;;"),
+        desactiver=True).get_data(as_text=True)
+    assert "1 compte créé, invitation envoyée" in page and "Ligne 3 : " in page
+    assert photo(app, autre) == avant
+    with dans_entreprise(app, ent.id) as db:
+        assert db.execute("SELECT 1 FROM utilisateurs WHERE email = ?", (pris,)
+                          ).fetchone() is None
+        assert get_plateforme().execute(
+            "SELECT entreprise_id FROM annuaire WHERE email = ?", (neuf,)
+        ).fetchone()[0] == ent.id
+    lien = lien_recu(app, neuf)
+    assert f"/activer/{ent.id}/" in lien
+    assert app.test_client().get(lien.removeprefix("http://localhost")).status_code == 200
+    assert photo(app, autre) == avant

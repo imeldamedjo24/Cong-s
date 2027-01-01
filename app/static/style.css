@@ -121,6 +121,21 @@ button {
 button:hover { background: var(--marine-fonce); border-color: var(--marine-fonce); }
 button:active { transform: translateY(1px); }
 .bouton-large { width: 100%; padding: 0.9rem; }
+/* Un lien qui a l'air d'un bouton. */
+a.bouton {
+  display: inline-block;
+  padding: 0.65rem 1.3rem;
+  border: 2px solid var(--marine);
+  border-radius: 6px;
+  background: var(--marine);
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+}
+a.bouton:hover { background: var(--marine-fonce); border-color: var(--marine-fonce); color: #fff; }
+button.secondaire { background: var(--verre-fort); color: var(--marine); }
+button.secondaire:hover { background: #fff; border-color: var(--marine); }
 
 button.accepter { background: var(--vert); border-color: var(--vert); }
 button.accepter:hover { background: #0e6e4f; border-color: #0e6e4f; }
@@ -360,6 +375,22 @@ button.oeil[aria-pressed="true"] { color: var(--turquoise); }
 .statut-actif { background: #d9f3e8; color: #0b5c40; }
 .statut-desactive { background: #e6e9ef; color: #4f5868; }
 .statut-a_activer { background: #e9e3ff; color: #43309c; }
+.actions-comptes { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; margin-bottom: 1.5rem; }
+.actions-comptes form { margin: 0; }
+
+/* ---------- Import de la liste des employés ---------- */
+
+.compte-rendu { margin-bottom: 2rem; }
+.compte-rendu h2 { margin-top: 0; }
+.compte-rendu h3 { margin: 1.2rem 0 0.5rem; font-size: 1.05rem; }
+.bilan { margin: 0 0 1rem; padding-left: 1.2rem; font-weight: 600; color: var(--marine); }
+.details-import { margin: 0; padding-left: 1.2rem; overflow-wrap: anywhere; }
+.panneau > p:first-child { margin-top: 0; }
+.colonnes-import { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.colonnes-import th, .colonnes-import td { padding: 0.45rem 0.6rem; text-align: left; border-bottom: 1px solid var(--trait); }
+.colonnes-import th { color: var(--encre-douce); font-weight: 700; }
+.colonnes-import td:first-child { font-weight: 600; white-space: nowrap; }
+.regles-import { padding-left: 1.2rem; }
 
 /* ---------- Paramètres ---------- */
 

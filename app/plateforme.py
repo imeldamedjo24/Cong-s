@@ -39,14 +39,15 @@ CREATE TABLE IF NOT EXISTS annuaire (
 -- E-mails partis récemment, pour limiter les envois.
 CREATE TABLE IF NOT EXISTS envois (
     destinataire TEXT NOT NULL,        -- en minuscules, sans espaces autour
-    moment TEXT NOT NULL
+    moment TEXT NOT NULL,
+    categorie TEXT NOT NULL DEFAULT 'public'  -- 'public' ou 'admin' (administrateur connecté)
 );
 """
 
 COLONNES_REQUISES = {
     "entreprises": ["id", "nom", "cree_le", "actif"],
     "annuaire": ["email", "entreprise_id"],
-    "envois": ["destinataire", "moment"],
+    "envois": ["destinataire", "moment", "categorie"],
 }
 
 
@@ -78,6 +79,7 @@ def init_plateforme():
         raise RuntimeError(base.MESSAGE_ANCIENNE_VERSION)
     plateforme = get_plateforme()
     plateforme.executescript(SCHEMA)
+    _ajouter_categorie_des_envois(plateforme)
     base.verifier_colonnes(plateforme, COLONNES_REQUISES, base.MESSAGE_ANCIENNE_VERSION)
     ids = [ligne["id"] for ligne in plateforme.execute("SELECT id FROM entreprises")]
     if not ids:
@@ -94,6 +96,15 @@ def init_plateforme():
             raise RuntimeError(MESSAGE_BASE_ABSENTE.format(entreprise_id))
         base.utiliser_entreprise(entreprise_id)
         base.init_db()  # base existante : vérifie seulement son schéma
+
+
+def _ajouter_categorie_des_envois(plateforme) -> None:
+    """Base d'une version précédente : les envois déjà notés comptent comme publics."""
+    colonnes = [c["name"] for c in plateforme.execute("PRAGMA table_info(envois)")]
+    if "categorie" not in colonnes:
+        with plateforme:
+            plateforme.execute(
+                "ALTER TABLE envois ADD COLUMN categorie TEXT NOT NULL DEFAULT 'public'")
 
 
 def get_entreprise(entreprise_id):
@@ -229,22 +240,26 @@ def entreprise_de_l_email(email: str):
     return ligne["entreprise_id"] if ligne else None
 
 
-def compter_envois(destinataire: str, depuis: datetime) -> tuple[int, int]:
-    """Nombre d'e-mails partis après `depuis` : au total, puis vers cette adresse."""
+def compter_envois(destinataire: str, depuis: datetime,
+                   categorie: str = "public") -> tuple[int, int]:
+    """E-mails partis après `depuis` : ceux de cette catégorie, puis tous ceux vers cette
+    adresse (quelle que soit la catégorie)."""
     ligne = get_plateforme().execute(
-        "SELECT COUNT(*), COALESCE(SUM(destinataire = ?), 0) FROM envois WHERE moment > ?",
-        (_normaliser(destinataire), depuis.isoformat(timespec="seconds")),
+        "SELECT COALESCE(SUM(categorie = ?), 0), COALESCE(SUM(destinataire = ?), 0)"
+        " FROM envois WHERE moment > ?",
+        (categorie, _normaliser(destinataire), depuis.isoformat(timespec="seconds")),
     ).fetchone()
     return ligne[0], ligne[1]
 
 
-def noter_envoi(destinataire: str, moment: datetime) -> None:
+def noter_envoi(destinataire: str, moment: datetime, categorie: str = "public") -> None:
     """Enregistre un e-mail parti, et oublie ceux de plus d'un jour."""
     hier = (moment - timedelta(days=1)).isoformat(timespec="seconds")
     with get_plateforme() as plateforme:
         plateforme.execute("DELETE FROM envois WHERE moment < ?", (hier,))
-        plateforme.execute("INSERT INTO envois (destinataire, moment) VALUES (?, ?)",
-                           (_normaliser(destinataire), moment.isoformat(timespec="seconds")))
+        plateforme.execute(
+            "INSERT INTO envois (destinataire, moment, categorie) VALUES (?, ?, ?)",
+            (_normaliser(destinataire), moment.isoformat(timespec="seconds"), categorie))
 
 
 def inscrire_email(email: str, entreprise_id: int) -> None:

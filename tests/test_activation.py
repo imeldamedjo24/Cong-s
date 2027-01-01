@@ -7,7 +7,8 @@ import pytest
 from app.activation import activer, compte_pour_jeton, generer_lien_activation
 from app.db import get_db
 from app.regles import RegleViolee
-from tests.conftest import connecter, dans_entreprise, emails, lien_recu
+from tests.conftest import (connecter, dans_entreprise, emails, fichier_csv, importer,
+                            lien_recu)
 
 INVALIDE = ("Ce lien n&#39;est plus valide. "
             "Utilisez « Mot de passe oublié ? » ou demandez-en un nouveau "
@@ -73,12 +74,8 @@ def test_compte_sans_mot_de_passe_refuse(app, mot_de_passe):
 
 
 def test_creation_lien_activation_connexion(admin, app):
-    reponse = admin.post("/admin/comptes", data={
-        "nom": "Chloé", "email": "chloe@conges.local", "role": "salarie",
-        "solde_conges_payes": "25", "solde_rtt": "10"})
-    assert reponse.headers["Location"] == "/admin"
-    assert ("Compte créé. Une invitation a été envoyée à chloe@conges.local."
-            in admin.get("/admin").get_data(as_text=True))
+    reponse = importer(admin, fichier_csv("Chloé;chloe@conges.local;salarié;25;10"))
+    assert "1 compte créé, invitation envoyée" in reponse.get_data(as_text=True)
     assert [m["destinataire"] for m in emails(app)] == ["chloe@conges.local"]
     jeton = jeton_recu(app, "chloe@conges.local")
 

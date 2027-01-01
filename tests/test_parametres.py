@@ -10,7 +10,7 @@ from app.db import dossier_entreprise
 from app.demandes import jours_non_travailles
 from app.plateforme import creer_entreprise, get_entreprise, supprimer_entreprise
 from app.regles import RegleViolee, jours_feries, jours_ouvres, verifier_dates
-from tests.conftest import connecter, dans_entreprise
+from tests.conftest import connecter, dans_entreprise, fichier_csv, importer
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"image"
 JPG = b"\xff\xd8\xff" + b"image"
@@ -126,9 +126,11 @@ def test_enregistrer(app, admin):
                                      "solde_rtt": 0, "zone": "alsace_moselle"}
     with app.app_context():
         assert get_entreprise(1)["nom"] == "Démo"  # la plateforme ne change pas
-    page = texte(admin.get("/admin"))  # formulaire de création prérempli
-    assert 'name="solde_conges_payes" value="27,5"' in page
-    assert 'name="solde_rtt" value="0"' in page
+    # Un compte importé sans soldes reçoit les nouveaux soldes par défaut.
+    importer(admin, fichier_csv("Chloé;chloe@conges.local;;;"))
+    with dans_entreprise(app) as db:
+        assert tuple(db.execute("SELECT solde_conges_payes, solde_rtt FROM utilisateurs"
+                                " WHERE email = 'chloe@conges.local'").fetchone()) == (27.5, 0)
 
 
 @pytest.mark.parametrize("champs, message", [

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block titre %}Importer la liste des employés{% endblock %}
+{% block contenu %}
+<div class="titre-page">
+  <h1>Importer la liste des employés</h1>
+  <a href="{{ url_for('routes.admin') }}">Retour aux comptes</a>
+</div>
+{% if erreur %}
+  <p class="erreur">{{ erreur }}</p>
+{% endif %}
+
+{% if rendu %}
+<section class="panneau compte-rendu">
+  <h2>Compte rendu</h2>
+  <ul class="bilan">
+    {% for ligne in resume %}<li>{{ ligne }}</li>{% endfor %}
+  </ul>
+  {% if rendu.non_invites %}
+    <p class="erreur">
+      {%- if rendu.limite_atteinte %}{{ message_limite }}
+      {%- else %}L'envoi des e-mails a échoué : vérifiez sa configuration.
+      {%- endif %}
+      Ces comptes sont créés, « À activer » : utilisez ensuite « Envoyer les invitations en attente » sur la page des comptes.</p>
+    <ul class="details-import">
+      {% for email in rendu.non_invites %}<li>{{ email }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+  {% if rendu.erreurs %}
+    <h3>Lignes ignorées</h3>
+    <ul class="details-import">
+      {% for numero, message in rendu.erreurs %}<li>Ligne {{ numero }} : {{ message }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="panneau">
+  <p>Exportez la liste depuis votre logiciel RH, en CSV ou en Excel (.xlsx), avec les en-têtes sur la première ligne. Les majuscules, les accents et l'ordre des colonnes ne comptent pas.</p>
+  <div class="defilement">
+    <table class="colonnes-import">
+      <thead><tr><th>Colonne</th><th>Obligatoire</th><th>Contenu</th></tr></thead>
+      <tbody>
+        <tr><td>Nom</td><td>oui</td><td>ou « Nom complet », ou deux colonnes « Prénom » et « Nom »</td></tr>
+        <tr><td>E-mail</td><td>oui</td><td>ou « Mail », « Courriel », « Adresse e-mail »</td></tr>
+        <tr><td>Rôle</td><td>non</td><td>salarié, manager ou admin ; vide : salarié</td></tr>
+        <tr><td>Congés payés</td><td>non</td><td>solde en jours, par demi-journées (ex. 12,5) ; vide : solde par défaut</td></tr>
+        <tr><td>RTT</td><td>non</td><td>idem</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul class="regles-import">
+    <li>Nouvelle adresse : le compte est créé et reçoit une invitation (valable 7 jours) pour choisir son mot de passe.</li>
+    <li>Adresse déjà connue : le nom, le rôle et les soldes sont mis à jour (cases remplies seulement) ; un compte désactivé est réactivé.</li>
+    <li>Une ligne en erreur est ignorée et signalée ; les autres sont traitées.</li>
+  </ul>
+  <p><a href="{{ url_for('routes.modele_import') }}" download>Télécharger le modèle</a></p>
+
+  <form method="post" action="{{ url_for('routes.importer_la_liste') }}" enctype="multipart/form-data" class="formulaire-demande">
+    <label>Fichier (CSV ou Excel, 1 Mo maximum)
+      <input type="file" name="fichier" accept=".csv,.xlsx" required>
+    </label>
+    <label class="case"><input type="checkbox" name="desactiver_absents"> Désactiver les comptes qui ne sont plus dans le fichier</label>
+    <p class="note">À cocher seulement avec la liste complète. Votre propre compte n'est jamais désactivé.</p>
+    <button type="submit">Importer</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,4 +1,5 @@
 """Fondations multi-entreprises : plateforme, annuaire, session et liens."""
+import html
 import os
 import sqlite3
 
@@ -11,7 +12,8 @@ from app.db import UTILISATEURS_INITIAUX, dossier_uploads, get_db, utiliser_entr
 from app.plateforme import (creer_entreprise, entreprise_de_l_email, get_entreprise,
                             get_plateforme, inscrire_email)
 from app.regles import RegleViolee
-from tests.conftest import connecter, dans_entreprise, emails, lien_recu
+from tests.conftest import (connecter, dans_entreprise, emails, fichier_csv, importer,
+                            lien_recu)
 
 DEJA_PRIS = "Cet e-mail est déjà utilisé."
 
@@ -117,11 +119,9 @@ def test_connexion_dans_une_autre_entreprise(app, client):
 
 def test_e_mail_d_une_autre_entreprise_refuse_a_la_creation(app, admin):
     autre_entreprise(app)
-    reponse = admin.post("/admin/comptes", data={
-        "nom": "Zoé", "email": " ZOE@autre.example ", "role": "salarie",
-        "solde_conges_payes": "25", "solde_rtt": "10"})
-    assert reponse.status_code == 400
-    assert DEJA_PRIS in reponse.get_data(as_text=True)
+    reponse = importer(admin, fichier_csv("Zoé; ZOE@autre.example ;salarié;25;10"))
+    assert ("Ligne 2 : Cet e-mail est déjà utilisé par une autre entreprise du site."
+            in html.unescape(reponse.get_data(as_text=True)))
     with dans_entreprise(app) as db:
         assert db.execute("SELECT 1 FROM utilisateurs WHERE email = 'zoe@autre.example'"
                           ).fetchone() is None
@@ -141,9 +141,7 @@ def test_e_mail_d_une_autre_entreprise_refuse_a_la_modification(app, admin):
 
 
 def test_creation_et_changement_d_e_mail_tiennent_l_annuaire(app, admin):
-    admin.post("/admin/comptes", data={
-        "nom": "Chloé", "email": "chloe@conges.local", "role": "salarie",
-        "solde_conges_payes": "25", "solde_rtt": "10"})
+    importer(admin, fichier_csv("Chloé;chloe@conges.local;salarié;25;10"))
     assert annuaire(app)["chloe@conges.local"] == 1
     admin.post("/admin/comptes/1", data={
         "nom": "Alice", "email": "alice@example.org", "role": "salarie",

@@ -54,26 +54,34 @@ def _limites_actives() -> bool:
     return not config["TESTING"] or bool(config.get("MAIL_LIMITES_EN_TEST"))
 
 
-def verifier_limite(destinataire: str) -> None:
-    """Lève EnvoiImpossible si trop d'e-mails sont partis depuis une heure."""
+# Catégories d'envoi : les pages publiques (inscription, mot de passe oublié) et les
+# administrateurs connectés (import, boutons de la fiche) ont chacun leur limite par heure.
+LIMITES = {"public": "MAIL_LIMITE_HEURE", "admin": "MAIL_LIMITE_ADMIN_HEURE"}
+
+
+def verifier_limite(destinataire: str, categorie: str = "public") -> None:
+    """Lève LimiteAtteinte si trop d'e-mails sont partis depuis une heure : dans cette
+    catégorie, ou vers cette adresse (toutes catégories confondues)."""
     if not _limites_actives():
         return
-    total, au_destinataire = compter_envois(destinataire, _maintenant() - timedelta(hours=1))
-    if (total >= current_app.config["MAIL_LIMITE_HEURE"]
+    total, au_destinataire = compter_envois(
+        destinataire, _maintenant() - timedelta(hours=1), categorie)
+    if (total >= current_app.config[LIMITES[categorie]]
             or au_destinataire >= current_app.config["MAIL_LIMITE_DESTINATAIRE"]):
         raise LimiteAtteinte("limite d'envoi atteinte")
 
 
-def envoyer_email(destinataire: str, sujet: str, corps: str) -> None:
+def envoyer_email(destinataire: str, sujet: str, corps: str,
+                  categorie: str = "public") -> None:
     """Envoie un e-mail en texte simple ; lève EnvoiImpossible.
 
     En test, l'e-mail est seulement gardé en mémoire. Sans MAIL_UTILISATEUR (mode
     console), il est affiché dans le terminal du serveur. Le nombre d'envois par heure est
     limité ; seuls les envois réussis sont comptés."""
-    verifier_limite(destinataire)
+    verifier_limite(destinataire, categorie)
     _transmettre(destinataire, sujet, corps)
     if _limites_actives():
-        noter_envoi(destinataire, _maintenant())
+        noter_envoi(destinataire, _maintenant(), categorie)
 
 
 def _transmettre(destinataire: str, sujet: str, corps: str) -> None:
@@ -125,20 +133,21 @@ def lien_absolu(endpoint: str, **valeurs) -> str:
     return url_for(endpoint, _external=True, **valeurs)
 
 
-def envoyer_lien(db, compte, invitation: bool) -> None:
+def envoyer_lien(db, compte, invitation: bool, categorie: str = "public") -> None:
     """Crée un lien à usage unique et l'envoie au titulaire du compte, à lui seul.
 
+    `categorie` : "admin" quand un administrateur connecté le demande (limite à part).
     En cas d'échec, le lien est annulé et EnvoiImpossible est levée."""
     modele = INVITATION if invitation else REINITIALISATION
     duree = VALIDITE_INVITATION if invitation else VALIDITE_REINITIALISATION
     # Avant de créer le lien : un envoi refusé ne doit pas annuler le lien déjà reçu.
-    verifier_limite(compte["email"])
+    verifier_limite(compte["email"], categorie)
     jeton = generer_lien_activation(db, compte["id"], duree=duree)
     sujet, corps = modele
     # Le numéro d'entreprise dans le lien dit dans quelle base chercher le jeton.
     lien = lien_absolu("routes.activation", entreprise_id=entreprise_courante(), jeton=jeton)
     try:
-        envoyer_email(compte["email"], sujet, corps.format(lien=lien))
+        envoyer_email(compte["email"], sujet, corps.format(lien=lien), categorie)
     except EnvoiImpossible:
         annuler_lien(db, jeton)
         raise

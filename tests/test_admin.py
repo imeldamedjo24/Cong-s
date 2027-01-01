@@ -8,14 +8,11 @@ from app import create_app
 from app.admin import creer_compte, modifier_compte
 from app.db import get_db
 from app.regles import RegleViolee
-from tests.conftest import connecter, dans_entreprise
+from tests.conftest import connecter, dans_entreprise, fichier_csv, importer
 
 REFUS_SOI = "Vous ne pouvez pas désactiver votre compte ni changer votre propre rôle."
 REFUS_SOLDES = ("Les soldes doivent être des nombres positifs, "
                 "par demi-journées (ex. 12,5).")
-
-
-REFUS_PLAFOND = "Les soldes ne peuvent pas dépasser 365 jours."
 
 
 def lire(app, email):
@@ -86,14 +83,14 @@ def test_liste_des_comptes(admin):
     assert "<h1>Gestion des comptes</h1>" in texte
     for attendu in ("alice@conges.local", "marc@conges.local", "Salarié", "Manager",
                     "Administrateur", "CP 25 j", "RTT 10 j", "—", "Actif", "Modifier",
-                    "Créer un compte"):
+                    "Importer la liste des employés"):
         assert attendu in texte
     assert "Désactivé" not in texte
 
 
 @pytest.mark.parametrize("nom", ["Alice", "Marc"])
 @pytest.mark.parametrize("methode, url", [
-    ("get", "/admin"), ("post", "/admin/comptes"),
+    ("get", "/admin"),
     ("get", "/admin/comptes/1"), ("post", "/admin/comptes/1"),
 ])
 def test_autres_roles_403(client, app, nom, methode, url):
@@ -111,11 +108,9 @@ def test_admin_sans_pages_de_conges(admin, url):
     assert admin.get(url).status_code == 403
 
 
-def test_creation_de_compte(admin, app):
-    reponse = admin.post("/admin/comptes", data=nouveau(
-        nom="  Chloé  ", email=" Chloe@Conges.local ", solde_conges_payes="12,5"))
-    assert reponse.headers["Location"] == "/admin"
-    assert "Compte créé." in admin.get("/admin").get_data(as_text=True)
+def test_creation_de_compte_par_import(admin, app):
+    reponse = importer(admin, fichier_csv("  Chloé  ; Chloe@Conges.local ;salarié;12,5;10"))
+    assert "1 compte créé, invitation envoyée" in reponse.get_data(as_text=True)
     compte = lire(app, "chloe@conges.local")
     assert (compte["nom"], compte["solde_conges_payes"], compte["actif"]) == ("Chloé", 12.5, 1)
     assert compte["mot_de_passe_hash"] is None
@@ -126,42 +121,6 @@ def test_formulaires_sans_champ_mot_de_passe(admin, app):
     page = admin.get(f"/admin/comptes/{identifiant(app, 'Alice')}").get_data(as_text=True)
     assert 'type="password"' not in page
     assert "Envoyer un lien de réinitialisation" in page
-
-
-def test_formulaire_creation_soldes_par_defaut(admin):
-    texte = admin.get("/admin").get_data(as_text=True)
-    assert 'name="solde_conges_payes" value="25"' in texte
-    assert 'name="solde_rtt" value="10"' in texte
-
-
-@pytest.mark.parametrize("champs, message", [
-    ({"nom": "   "}, "Le nom est obligatoire."),
-    ({"email": "  "}, "L&#39;e-mail est obligatoire."),
-    ({"email": "ALICE@conges.local "}, "Cet e-mail est déjà utilisé."),
-    ({"role": "patron"}, "Rôle inconnu."),
-    ({"solde_conges_payes": "-1"}, REFUS_SOLDES),
-    ({"solde_conges_payes": "2,3"}, REFUS_SOLDES),
-    ({"solde_rtt": "beaucoup"}, REFUS_SOLDES),
-    ({"solde_rtt": ""}, REFUS_SOLDES),
-    ({"solde_rtt": "nan"}, REFUS_SOLDES),
-    ({"solde_rtt": "inf"}, REFUS_SOLDES),
-    ({"solde_rtt": "1000000"}, REFUS_PLAFOND),
-    ({"solde_conges_payes": "365,5"}, REFUS_PLAFOND),
-])
-def test_creation_refusee(admin, app, champs, message):
-    reponse = admin.post("/admin/comptes", data=nouveau(**champs))
-    assert reponse.status_code == 400
-    assert message in reponse.get_data(as_text=True)
-    assert lire(app, "chloe@conges.local") is None
-
-
-def test_creation_refusee_garde_la_saisie(admin):
-    texte = admin.post("/admin/comptes", data=nouveau(
-        nom="", role="manager", solde_rtt="7,5",
-    )).get_data(as_text=True)
-    assert 'value="chloe@conges.local"' in texte
-    assert 'value="7,5"' in texte
-    assert '<option value="manager" selected>' in texte
 
 
 def test_page_de_modification(admin, app):
@@ -269,13 +228,6 @@ def test_base_sans_colonne_actif_refusee(tmp_path):
         create_app(config)
 
 
-def test_erreur_de_creation_visible_en_haut_de_page(admin):
-    texte = admin.post("/admin/comptes", data=nouveau(nom="")).get_data(as_text=True)
-    haut = texte.split("</h1>")[1].split("<ul")[0]
-    assert "Le nom est obligatoire." in haut
-    assert texte.count("Le nom est obligatoire.") == 2
-
-
 def champs_du_formulaire(client, app, qui):
     """Ce que le navigateur renverrait depuis la page d'édition telle qu'elle s'affiche."""
     page = client.get(f"/admin/comptes/{identifiant(app, qui)}").get_data(as_text=True)
@@ -345,7 +297,7 @@ def test_solde_initial_conserve_apres_une_erreur(admin, app):
     assert lire(app, "alice@conges.local")["solde_conges_payes"] == 20
 
 
-@pytest.mark.parametrize("url", ["/admin/comptes", "/admin/comptes/1"])
+@pytest.mark.parametrize("url", ["/admin/comptes/1"])
 def test_nom_nettoye_et_limite(app, client, url):
     connecter(client, "Sophie")
     champs = {"email": "nouveau@conges.local", "role": "salarie",

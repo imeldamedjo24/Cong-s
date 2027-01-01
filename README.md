@@ -38,7 +38,7 @@ Application web écrite en Python avec Flask : un salarié demande des congés, 
 **Créer l'espace de mon entreprise**
 
 - Depuis la page de connexion : nom de l'entreprise, votre nom, votre e-mail professionnel.
-- Vous en devenez l'administrateur et recevez un lien (valable 7 jours) pour choisir votre mot de passe. Vous créez ensuite les comptes des managers et des salariés.
+- Vous en devenez l'administrateur et recevez un lien (valable 7 jours) pour choisir votre mot de passe. Vous **importez** ensuite la liste des employés (voir plus bas) : leurs comptes sont créés et les invitations partent.
 - Une inscription abandonnée ne bloque pas votre adresse : une fois le lien expiré sans mot de passe choisi (ou 7 jours après la création si aucun lien n'a pu être envoyé), une nouvelle inscription remplace l'espace vide.
 - La connexion se fait avec le seul e-mail : l'application retrouve l'entreprise toute seule. Une adresse ne peut donc appartenir qu'à **une seule** entreprise.
 
@@ -67,11 +67,35 @@ Application web écrite en Python avec Flask : un salarié demande des congés, 
 
 **Administrateur**
 
-- Créer un compte (salarié, manager ou administrateur), **sans choisir son mot de passe** : la personne reçoit une invitation par e-mail.
-- Modifier le nom, l'e-mail, le rôle et les soldes d'un compte.
-- Renvoyer l'invitation ou envoyer un lien de réinitialisation, désactiver ou réactiver un compte.
+- **Importer la liste des employés** (fichier CSV ou Excel exporté du logiciel RH, voir ci-dessous) : les comptes manquants sont créés, **sans mot de passe**, et chacun reçoit une invitation par e-mail. Un nouvel import met les comptes à jour.
+- Bouton **« Envoyer les invitations en attente »** : une invitation pour chaque compte « À activer » sans lien valable (jamais parti, ou expiré).
+- Sur la fiche d'un compte : modifier le nom, l'e-mail, le rôle et les soldes, renvoyer l'invitation ou envoyer un lien de réinitialisation, désactiver ou réactiver le compte.
 - Page **Paramètres** : nom de l'entreprise, logo (PNG ou JPG, 1 Mo maximum), soldes par défaut des nouveaux comptes, jours fériés (France métropolitaine ou Alsace-Moselle), jours de fermeture.
 - Page **Types de congé** : ajouter, renommer, désactiver ou supprimer un type, choisir sa couleur (8 au choix), exiger un justificatif, choisir ce qu'il décompte (congés payés, RTT ou rien), autoriser les dates passées.
+
+**Importer la liste des employés**
+
+Dans une entreprise, la liste des employés existe déjà : l'administrateur l'exporte depuis son logiciel RH et la dépose sur la page **Importer la liste des employés** (depuis « Gestion des comptes »). Il n'y a pas de création de compte un par un.
+
+- **Fichier** : `.csv` (UTF-8, avec ou sans BOM, séparateur `;` ou `,` détecté tout seul) ou `.xlsx` (première feuille), en-têtes sur la première ligne, **1 Mo** et **2 000 lignes** au plus. Un **modèle** est à télécharger sur la page (`modele-import.csv`).
+- **Colonnes** : les majuscules, les accents, les espaces et l'ordre ne comptent pas ; les autres colonnes sont ignorées.
+
+| Colonne | Obligatoire | Autres en-têtes acceptés | Contenu |
+|---|---|---|---|
+| Nom | oui | `Nom complet`, `Prénom Nom`, ou deux colonnes `Prénom` et `Nom` (réunies en « Prénom Nom ») | 100 caractères au plus |
+| E-mail | oui | `Email`, `Mail`, `Adresse e-mail`, `Courriel` | une seule adresse |
+| Rôle | non | `Role`, `Fonction dans l'appli` | salarié(e), employé, manager, admin, administrateur, administratrice ; vide : salarié |
+| Congés payés | non | `Solde CP`, `CP` | solde en jours, par demi-journées (« 12,5 » ou « 12.5 ») |
+| RTT | non | `Solde RTT` | idem |
+
+- **Synchronisation**, ligne par ligne :
+  - adresse inconnue dans l'entreprise : le compte est créé avec le rôle et les soldes du fichier (à défaut, les soldes par défaut des paramètres), puis l'**invitation** part (valable 7 jours) ;
+  - adresse déjà présente : le nom, le rôle et les soldes sont mis à jour, seulement pour les cases remplies ; un compte désactivé qui réapparaît est réactivé ;
+  - case **« Désactiver les comptes qui ne sont plus dans le fichier »**, décochée par défaut (un fichier partiel ne doit pas bloquer tout le monde) : les comptes absents du fichier sont désactivés. L'administrateur qui importe n'est jamais désactivé ni rétrogradé.
+- **Lignes ignorées** : nom ou e-mail manquant ou invalide, rôle ou solde invalide, e-mail en double dans le fichier, ou déjà utilisé par une autre entreprise du site. Elles sont listées avec leur numéro (« Ligne 7 : Adresse e-mail invalide. ») ; les autres lignes sont traitées.
+- **Fichier refusé en entier** (mauvais format, pas en UTF-8, colonne obligatoire absente, fichier vide ou trop gros) : le message dit quoi corriger, et rien n'est modifié.
+- **Compte rendu** : par exemple « 12 comptes créés, invitations envoyées », « 3 comptes mis à jour », « 2 comptes désactivés », « 1 ligne ignorée ».
+- **Invitations** : si certaines ne partent pas (limite d'envoi atteinte, erreur Gmail), les comptes sont quand même créés, « À activer », et le compte rendu les liste. Le bouton « Envoyer les invitations en attente » les enverra plus tard.
 
 **Liens envoyés par e-mail**
 
@@ -82,9 +106,9 @@ L'administrateur ne voit jamais les liens : l'application les envoie directement
 - **Invitation** : valable **7 jours**. **Réinitialisation** : valable **1 heure** ; l'ancien mot de passe reste valable tant que le lien n'est pas utilisé.
 - Sur la page **Mot de passe oublié**, la réponse est la même que l'adresse existe ou non. Un e-mail ne part que si le compte est actif.
 - Les e-mails commencent par « Bonjour, » et ne reprennent **aucun texte saisi** (ni nom, ni entreprise) : personne ne peut faire partir son propre message depuis l'adresse de l'application.
-- Les envois sont **limités** : 30 e-mails par heure pour tout le site, 3 par heure vers une même adresse. Au-delà, rien ne part, le lien déjà reçu reste valable, et l'inscription comme la gestion des comptes invitent à réessayer dans une heure.
+- Les envois sont **limités**, par heure : 30 e-mails pour les pages publiques (inscription, mot de passe oublié) sur tout le site, **200** pour les envois demandés par un administrateur connecté (import, invitations en attente, boutons de la fiche), et 3 vers une même adresse dans tous les cas. Au-delà, rien ne part, le lien déjà reçu reste valable, et l'inscription comme la gestion des comptes invitent à réessayer dans une heure.
 - Désactiver un compte, changer son e-mail ou changer son mot de passe dans « Mon compte » annule le lien en attente.
-- Si l'envoi échoue, le compte (ou l'espace de l'entreprise) est quand même créé : corrigez la configuration, puis renvoyez l'invitation ou utilisez « Mot de passe oublié ? ».
+- Si l'envoi échoue, le compte (ou l'espace de l'entreprise) est quand même créé : corrigez la configuration, puis utilisez « Envoyer les invitations en attente », « Renvoyer l'invitation » ou « Mot de passe oublié ? ».
 - Tant qu'il n'est pas activé, un compte apparaît « À activer » et ne peut pas se connecter.
 
 ## Comptes de démonstration
@@ -100,7 +124,7 @@ Au premier lancement, le site contient une entreprise, **« Démo »**, avec hui
 
 Ce sont des mots de passe de démonstration, stockés hachés dans la base.
 
-Quatre autres comptes salariés n'ont **pas de mot de passe** : ils sont à activer : Sophie leur envoie l'invitation (« Modifier » → « Renvoyer l'invitation »).
+Quatre autres comptes salariés n'ont **pas de mot de passe** : ils sont à activer. Sophie leur envoie l'invitation avec le bouton « Envoyer les invitations en attente » (ou, pour un seul compte, « Modifier » → « Renvoyer l'invitation »).
 
 | Nom    | E-mail              | Mot de passe  | Rôle     |
 |--------|---------------------|---------------|----------|
@@ -109,7 +133,7 @@ Quatre autres comptes salariés n'ont **pas de mot de passe** : ils sont à acti
 | Léa    | lea@conges.local    | à activer     | salariée |
 | Thomas | thomas@conges.local | à activer     | salarié  |
 
-Les adresses `@conges.local` sont **fictives** : aucun e-mail ne peut y arriver. Pour essayer un envoi réel, connectez-vous avec Sophie, remplacez l'e-mail d'un compte de démonstration par une vraie adresse, enregistrez, puis renvoyez l'invitation (ou le lien de réinitialisation).
+Les adresses `@conges.local` sont **fictives** : aucun e-mail ne peut y arriver. Pour essayer un envoi réel, connectez-vous avec Sophie, puis importez un petit fichier avec une vraie adresse (partez du modèle de la page « Importer la liste des employés »), ou remplacez l'e-mail d'un compte de démonstration par une vraie adresse et renvoyez l'invitation.
 
 ### Essayer l'inscription d'une entreprise en local
 
@@ -117,6 +141,7 @@ Les adresses `@conges.local` sont **fictives** : aucun e-mail ne peut y arriver.
 2. Sur la page de connexion, cliquez sur **Créer l'espace de mon entreprise** et remplissez le formulaire avec une adresse inventée, par exemple `camille@exemple.example`.
 3. Regardez le **terminal où tourne l'application** (celui de `flask run`) : l'e-mail s'y affiche, avec un lien `http://127.0.0.1:5000/activer/2/…`.
 4. Ouvrez ce lien, choisissez un mot de passe, puis connectez-vous : vous êtes administrateur d'un espace vide, séparé de « Démo ».
+5. Cliquez sur **Importer la liste des employés**, téléchargez le modèle, modifiez-le si vous voulez, puis importez-le : les comptes sont créés et les invitations s'affichent dans le terminal.
 
 ## Installation
 
@@ -204,7 +229,8 @@ Ces variables ne valent que pour ce terminal : il faudra les redéfinir dans un 
 | `URL_PUBLIQUE` | adresse de l'appli, utilisée dans les liens (à définir en ligne) | adresse de la requête |
 | `MAIL_EXPEDITEUR` | expéditeur complet, ex. `Congés <adresse@gmail.com>` (Gmail envoie depuis l'adresse authentifiée) | `Congés <MAIL_UTILISATEUR>` |
 | `MAIL_SERVEUR`, `MAIL_PORT` | serveur SMTP (avec STARTTLS) | `smtp.gmail.com`, `587` |
-| `MAIL_LIMITE_HEURE` | e-mails par heure pour tout le site | `30` |
+| `MAIL_LIMITE_HEURE` | e-mails par heure pour tout le site, depuis les pages publiques | `30` |
+| `MAIL_LIMITE_ADMIN_HEURE` | e-mails par heure pour tout le site, demandés par un administrateur connecté | `200` |
 | `MAIL_LIMITE_DESTINATAIRE` | e-mails par heure vers une même adresse | `3` |
 | `CREER_DEMO` | créer « Démo » sur un site vide (`0`, `false` ou `non` : jamais) | `1` |
 
@@ -214,7 +240,7 @@ Ces variables ne valent que pour ce terminal : il faudra les redéfinir dans un 
 python -m pytest
 ```
 
-Plus de 500 tests ; la suite complète peut prendre quelques minutes. Les tests n'envoient aucun e-mail. Pour ne lancer que les tests d'isolation entre entreprises :
+Près de 700 tests ; la suite complète peut prendre quelques minutes. Les tests n'envoient aucun e-mail. Pour ne lancer que les tests d'isolation entre entreprises :
 
 ```
 python -m pytest tests/test_isolation.py
@@ -234,6 +260,7 @@ app/
   justificatifs.py     contrôle (extension, signature, taille) et enregistrement des fichiers
   demandes.py          accès aux données : demandes, soldes, annulation, décision
   admin.py             gestion des comptes : données et validations
+  import_employes.py   import de la liste des employés (CSV, Excel) et invitations
   activation.py        liens d'activation : création, vérification, choix du mot de passe
   emails.py            envoi des e-mails (SMTP ou console) et liens envoyés
   auth.py              connexion, mot de passe, utilisateur courant, contrôle des rôles
@@ -246,7 +273,7 @@ tests/                 tests pytest, un fichier par domaine (dont test_isolation
                        et test_types_conge.py)
 docs/captures/         captures d'écran de ce README
 wsgi.py                point d'entrée pour un serveur de production
-requirements.txt       flask, pytest
+requirements.txt       flask, pytest, openpyxl (lecture des fichiers Excel)
 ```
 
 ## Règles métier
@@ -281,7 +308,7 @@ requirements.txt       flask, pytest
 
 - Chaque e-mail est unique **sur tout le site**. Les soldes vont de 0 à 365 jours, par demi-journées.
 - Un compte désactivé ne peut plus se connecter et sa session ouverte est fermée. Ses demandes restent dans l'historique.
-- Un administrateur ne peut ni se désactiver ni changer son propre rôle.
+- Un administrateur ne peut ni se désactiver ni changer son propre rôle, pas même par un import.
 
 Toutes les règles sont vérifiées côté serveur.
 
@@ -293,7 +320,8 @@ Toutes les règles sont vérifiées côté serveur.
 - **Tests d'attaque** entre deux entreprises (voir plus haut).
 - **Mots de passe** hachés ; liens d'activation à usage unique, dont seule l'empreinte est enregistrée.
 - **Liens protégés** : l'en-tête `Referrer-Policy: same-origin` évite que l'adresse d'un lien parte vers un autre site, et la page d'activation n'est pas mise en cache.
-- **E-mails** : aucun texte libre dans le sujet ni le corps, et un nombre d'envois limité par heure.
+- **E-mails** : aucun texte libre dans le sujet ni le corps, et un nombre d'envois limité par heure (les pages publiques ne peuvent pas épuiser la limite des administrateurs).
+- **Import** : fichier limité à 1 Mo et 2 000 lignes ; chaque ligne passe par les mêmes contrôles que la fiche d'un compte.
 - **Noms** : espaces et sauts de ligne réduits, 100 caractères maximum.
 - **En-tête** `X-Content-Type-Options: nosniff` sur toutes les réponses.
 - **Fichiers** vérifiés par leur extension et leurs premiers octets ; un justificatif n'est ouvert que par son auteur ou un manager de la même entreprise.
@@ -308,6 +336,7 @@ Toutes les règles sont vérifiées côté serveur.
 - Un fichier SQLite par entreprise : plus simple à isoler (et à sauvegarder ou supprimer une par une) qu'une colonne `entreprise_id` dans chaque requête.
 - L'entreprise est reconnue par l'e-mail, sans sous-domaine ni adresse particulière à retenir.
 - Les e-mails partent avec `smtplib` (bibliothèque standard), sans dépendance supplémentaire.
+- Les comptes viennent d'un **import CSV / Excel** : tous les logiciels RH savent exporter. Une connexion directe à la base RH (toutes différentes, derrière un pare-feu) a été écartée ; une synchronisation SCIM avec l'annuaire (Entra ID, Google, Okta) viendrait plus tard. `openpyxl` lit les fichiers Excel.
 - Les jours **en attente sont réservés** dans le calcul du solde disponible.
 - Les jours fériés sont calculés en Python, sans bibliothèque supplémentaire.
 - Le manager peut accepter une demande dont la date de début est passée pendant l'attente : la règle sur les dates passées ne s'applique qu'à l'envoi.
@@ -322,7 +351,8 @@ Toutes les règles sont vérifiées côté serveur.
 - **Inscriptions non limitées** et sans captcha : n'importe qui peut créer des espaces à la chaîne, et faire envoyer un e-mail (au texte fixe) à une adresse qui n'est pas la sienne.
 - Un espace abandonné n'est supprimé que si quelqu'un se réinscrit avec la même adresse, après expiration du lien (ou après 7 jours s'il n'y a pas de lien).
 - Une adresse e-mail n'appartient qu'à une seule entreprise : une personne travaillant pour deux entreprises a besoin de deux adresses.
-- L'inscription (comme la gestion des comptes) révèle qu'une adresse est déjà utilisée sur le site, sans dire dans quelle entreprise.
+- L'inscription (comme la gestion des comptes et l'import) révèle qu'une adresse est déjà utilisée sur le site, sans dire dans quelle entreprise.
+- L'import envoie les invitations pendant la requête : avec Gmail, une longue liste peut prendre du temps (environ une seconde par e-mail). Après une erreur d'envoi, les invitations suivantes ne sont pas tentées : elles restent « en attente ».
 
 **Congés**
 
@@ -335,7 +365,7 @@ Toutes les règles sont vérifiées côté serveur.
 **Sécurité**
 
 - Pas de jetons CSRF : la protection repose sur les cookies `SameSite=Lax`.
-- La limite d'envoi est **commune** à tout le site : en l'épuisant (30 e-mails en une heure), quelqu'un peut bloquer les invitations et les réinitialisations des autres pendant une heure.
+- La limite d'envoi des pages publiques est **commune** à tout le site : en l'épuisant (30 e-mails en une heure), quelqu'un peut bloquer les inscriptions et les réinitialisations des autres pendant une heure. Les invitations des administrateurs ont leur propre limite (200 par heure), elle aussi commune à toutes les entreprises.
 - Quelqu'un qui connaît une adresse peut encore lui faire envoyer 3 e-mails par heure avec « Mot de passe oublié » (chaque envoi annule le lien précédent).
 - Des demandes exactement simultanées peuvent dépasser un peu ces limites.
 - La réponse à « Mot de passe oublié » est identique, mais elle est plus lente quand un e-mail part réellement.
@@ -403,11 +433,11 @@ La clé secrète et le mot de passe d'application restent dans ce fichier, sur l
 
 **6. Lancer.** Dans l'onglet **Web**, activez **Force HTTPS**, cliquez sur le bouton vert **Reload**, puis ouvrez `https://<pseudo>.pythonanywhere.com`.
 
-**7. Créer la première entreprise.** En production, la démo est désactivée par défaut dans ce fichier WSGI : sur la page de connexion, cliquez sur **Créer l'espace de mon entreprise**. Si la démo a déjà été créée (lancement sans `CREER_DEMO`), supprimez le dossier `instance/` puis **Reload** (toutes les données en ligne sont perdues).
+**7. Créer la première entreprise.** En production, la démo est désactivée par défaut dans ce fichier WSGI : sur la page de connexion, cliquez sur **Créer l'espace de mon entreprise**, puis importez la liste des employés. Si la démo a déjà été créée (lancement sans `CREER_DEMO`), supprimez le dossier `instance/` puis **Reload** (toutes les données en ligne sont perdues).
 
 **À savoir**
 
 - L'offre gratuite permet **une seule** application web. Il faut la prolonger régulièrement depuis l'onglet **Web** (bouton de prolongation), environ une fois par mois, sinon elle est désactivée.
 - Les données de toutes les entreprises sont dans `/home/<pseudo>/Cong-s/instance/`, sur le serveur.
 - En cas d'erreur, consultez le fichier **Error log** (lien dans l'onglet Web).
-- **Mettre à jour** après un changement sur GitHub : dans la console Bash, `cd ~/Cong-s` puis `git pull`, et **Reload** dans l'onglet Web. Si la structure des données a changé (c'est le cas en venant de la version pour une seule entreprise), supprimez d'abord le dossier `instance/` (**toutes les données en ligne sont alors perdues**).
+- **Mettre à jour** après un changement sur GitHub : dans la console Bash, `cd ~/Cong-s`, `git pull`, puis `workon conges` et `pip install -r requirements.txt` (au cas où une bibliothèque a été ajoutée, comme `openpyxl` pour l'import Excel), et **Reload** dans l'onglet Web. Si la structure des données a changé (c'est le cas en venant de la version pour une seule entreprise), supprimez d'abord le dossier `instance/` (**toutes les données en ligne sont alors perdues**).

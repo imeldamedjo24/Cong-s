@@ -8,9 +8,15 @@
     <a href="{{ url_for('routes.parametres') }}">Paramètres</a>
   </nav>
 </div>
-{% if erreur %}
-  <p class="erreur">{{ erreur }}</p>
-{% endif %}
+<div class="actions-comptes">
+  <a class="bouton" href="{{ url_for('routes.importer') }}">Importer la liste des employés</a>
+  {% if nombre_a_inviter %}
+  <form method="post" action="{{ url_for('routes.invitations_en_attente') }}">
+    <button type="submit" class="secondaire">Envoyer les invitations en attente</button>
+  </form>
+  <p class="note">{{ nombre_a_inviter }} compte{{ 's' if nombre_a_inviter > 1 }} à activer sans lien valide</p>
+  {% endif %}
+</div>
 
 <ul class="demandes">
   {% for c in comptes %}
@@ -34,29 +40,8 @@
   </li>
   {% endfor %}
 </ul>
+{% if comptes|length == 1 %}
+  <p class="vide">Importez la liste des employés pour créer leurs comptes : chacun reçoit une invitation par e-mail.</p>
+{% endif %}
 
-<h2>Créer un compte</h2>
-<section class="panneau">
-  {% if erreur %}
-    <p class="erreur">{{ erreur }}</p>
-  {% endif %}
-  <form method="post" action="{{ url_for('routes.nouveau_compte') }}" class="formulaire-demande">
-    <div class="ligne-champs">
-      <label>Nom <input type="text" name="nom" value="{{ saisie['nom'] }}" autocomplete="off" required></label>
-      <label>E-mail <input type="email" name="email" value="{{ saisie['email'] }}" autocomplete="off" required></label>
-      <label>Rôle
-        <select name="role">
-          {% for cle, libelle in roles.items() %}
-          <option value="{{ cle }}"{% if saisie['role'] == cle %} selected{% endif %}>{{ libelle }}</option>
-          {% endfor %}
-        </select>
-      </label>
-    </div>
-    <div class="ligne-champs">
-      <label>Solde congés payés <input type="text" inputmode="decimal" name="solde_conges_payes" value="{{ saisie['solde_conges_payes'] }}" required></label>
-      <label>Solde RTT <input type="text" inputmode="decimal" name="solde_rtt" value="{{ saisie['solde_rtt'] }}" required></label>
-    </div>
-    <button type="submit">Créer le compte</button>
-  </form>
-</section>
 {% endblock %}
