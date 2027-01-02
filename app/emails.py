@@ -1,4 +1,4 @@
-"""Envoi des e-mails : liens d'activation et de réinitialisation."""
+"""Envoi des e-mails (et liens d'activation et de réinitialisation)."""
 import smtplib
 import socket
 import ssl
@@ -63,18 +63,20 @@ def _limites_actives() -> bool:
 
 # Catégories d'envoi : les pages publiques (inscription, mot de passe oublié), limitées pour
 # tout le site, et les administrateurs connectés (import, boutons de la fiche), limités par
-# entreprise : une entreprise ne peut pas épuiser le quota des autres.
-LIMITES = {"public": "MAIL_LIMITE_HEURE", "admin": "MAIL_LIMITE_ADMIN_HEURE"}
+# entreprise : une entreprise ne peut pas épuiser le quota des autres. Les notifications
+# partagent le quota horaire des administrateurs de leur entreprise.
+LIMITES = {"public": "MAIL_LIMITE_HEURE", "admin": "MAIL_LIMITE_ADMIN_HEURE",
+           "notification": "MAIL_LIMITE_ADMIN_HEURE"}
 
 
 def _entreprise_de_l_envoi(categorie: str) -> int | None:
-    return entreprise_courante() if categorie == "admin" else None
+    return None if categorie == "public" else entreprise_courante()
 
 
 def verifier_limite(destinataire: str, categorie: str = "public") -> None:
     """Lève LimiteAtteinte si trop d'e-mails sont partis : depuis une heure dans cette
-    catégorie (pour 'admin', dans l'entreprise courante) ou vers cette adresse, ou depuis
-    24 heures sur tout le site."""
+    catégorie (pour 'admin' et 'notification', ensemble, dans l'entreprise courante) ou
+    vers cette adresse, ou depuis 24 heures sur tout le site."""
     if not _limites_actives():
         return
     total, au_destinataire = compter_envois(
@@ -82,7 +84,10 @@ def verifier_limite(destinataire: str, categorie: str = "public") -> None:
         _entreprise_de_l_envoi(categorie))
     if total >= current_app.config[LIMITES[categorie]]:
         raise LimiteAtteinte("limite d'envoi atteinte")
-    if au_destinataire >= current_app.config["MAIL_LIMITE_DESTINATAIRE"]:
+    # Un manager peut recevoir beaucoup de demandes : limite plus large, comptée à part.
+    limite_adresse = ("MAIL_LIMITE_NOTIFICATION_DESTINATAIRE" if categorie == "notification"
+                      else "MAIL_LIMITE_DESTINATAIRE")
+    if au_destinataire >= current_app.config[limite_adresse]:
         raise LimiteAtteinte("limite d'envoi atteinte", par_destinataire=True)
     # Plafond de tout le site sur 24 heures, tous envois confondus : le quota gratuit de
     # Gmail (environ 500 par jour) n'est jamais dépassé, quel que soit le nombre d'entreprises.

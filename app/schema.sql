@@ -9,7 +9,8 @@ CREATE TABLE utilisateurs (
     solde_rtt REAL NOT NULL,
     derniere_visite TEXT,
     jeton_activation TEXT,             -- empreinte SHA-256 du lien d'activation
-    jeton_expire_le TEXT
+    jeton_expire_le TEXT,
+    notifications INTEGER NOT NULL DEFAULT 1  -- 0 : pas de notifications par e-mail
 );
 
 CREATE TABLE demandes (

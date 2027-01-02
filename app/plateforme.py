@@ -40,8 +40,8 @@ CREATE TABLE IF NOT EXISTS annuaire (
 CREATE TABLE IF NOT EXISTS envois (
     destinataire TEXT NOT NULL,        -- en minuscules, sans espaces autour
     moment TEXT NOT NULL,
-    categorie TEXT NOT NULL DEFAULT 'public', -- 'public' ou 'admin' (administrateur connecté)
-    entreprise_id INTEGER                     -- envois 'admin' : l'entreprise de l'admin
+    categorie TEXT NOT NULL DEFAULT 'public', -- 'public', 'admin' ou 'notification'
+    entreprise_id INTEGER                     -- l'entreprise (envois non publics)
 );
 """
 
@@ -246,12 +246,18 @@ def entreprise_de_l_email(email: str):
 
 def compter_envois(destinataire: str, depuis: datetime, categorie: str = "public",
                    entreprise_id: int | None = None) -> tuple[int, int]:
-    """E-mails partis après `depuis` : ceux de cette catégorie (pour 'admin', ceux de cette
-    entreprise seulement), puis tous ceux vers cette adresse, toutes catégories confondues."""
+    """E-mails partis après `depuis` : le total de cette catégorie, puis ceux vers cette
+    adresse.
+
+    'admin' et 'notification' ont un total commun, celui de cette entreprise. Vers une
+    adresse, les notifications sont comptées à part des autres e-mails."""
+    categories = ("public", "public") if categorie == "public" else ("admin", "notification")
     ligne = get_plateforme().execute(
-        "SELECT COALESCE(SUM(categorie = ? AND (? IS NULL OR entreprise_id = ?)), 0),"
-        " COALESCE(SUM(destinataire = ?), 0) FROM envois WHERE moment > ?",
-        (categorie, entreprise_id, entreprise_id, _normaliser(destinataire),
+        "SELECT COALESCE(SUM(categorie IN (?, ?) AND (? IS NULL OR entreprise_id = ?)), 0),"
+        " COALESCE(SUM(destinataire = ?"
+        " AND (categorie = 'notification') = (? = 'notification')), 0)"
+        " FROM envois WHERE moment > ?",
+        (*categories, entreprise_id, entreprise_id, _normaliser(destinataire), categorie,
          depuis.isoformat(timespec="seconds")),
     ).fetchone()
     return ligne[0], ligne[1]

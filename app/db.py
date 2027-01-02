@@ -41,6 +41,7 @@ COLONNES_REQUISES = {
     "utilisateurs": [
         "id", "nom", "email", "mot_de_passe_hash", "role", "actif", "solde_conges_payes",
         "solde_rtt", "derniere_visite", "jeton_activation", "jeton_expire_le",
+        "notifications",
     ],
     "demandes": [
         "id", "utilisateur_id", "type", "date_debut", "date_fin", "nb_jours",
@@ -115,6 +116,16 @@ def verifier_colonnes(connexion, colonnes_requises, message) -> None:
             raise RuntimeError(message)
 
 
+def _completer_les_utilisateurs(db) -> None:
+    """Base d'une version précédente : ajoute les colonnes manquantes. Les comptes déjà
+    créés reçoivent les notifications."""
+    colonnes = [c["name"] for c in db.execute("PRAGMA table_info(utilisateurs)")]
+    if "notifications" not in colonnes:
+        with db:
+            db.execute("ALTER TABLE utilisateurs"
+                       " ADD COLUMN notifications INTEGER NOT NULL DEFAULT 1")
+
+
 def init_db():
     """Crée le schéma de l'entreprise courante si sa base est vide, sinon le vérifie.
 
@@ -124,6 +135,7 @@ def init_db():
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'utilisateurs'"
     ).fetchone()
     if table is not None:
+        _completer_les_utilisateurs(db)
         verifier_colonnes(db, COLONNES_REQUISES, MESSAGE_ANCIENNE_VERSION)
         return
     with current_app.open_resource("schema.sql") as fichier:

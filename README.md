@@ -46,7 +46,7 @@ Application web écrite en Python avec Flask : un salarié demande des congés, 
 
 - Connexion par e-mail et mot de passe (mots de passe stockés hachés). L'écran affiché dépend du rôle.
 - Le nom et le logo de son entreprise dans l'en-tête.
-- Page **Mon compte** (clic sur son prénom) pour changer son mot de passe (8 caractères minimum).
+- Page **Mon compte** (clic sur son prénom) pour changer son mot de passe (8 caractères minimum) et choisir de recevoir ou non les notifications.
 - **Mot de passe oublié ?** : un lien de réinitialisation est envoyé par e-mail.
 
 **Salarié**
@@ -98,6 +98,14 @@ Dans une entreprise, la liste des employés existe déjà : l'administrateur l'e
 - **Compte rendu** : par exemple « 12 comptes créés, invitations envoyées », « 3 comptes mis à jour », « 2 comptes désactivés », « 1 ligne ignorée ».
 - **Invitations** : si certaines ne partent pas (limite d'envoi atteinte, erreur Gmail), les comptes sont quand même créés, « À activer », et le compte rendu les liste. Le bouton « Envoyer les invitations en attente » les enverra plus tard.
 
+**Notifications**
+
+- **Quoi** : un e-mail à chaque nouvelle demande, et un à chaque décision (acceptée ou refusée), avec un lien vers la page concernée.
+- **Qui** : une nouvelle demande prévient tous les managers de l'entreprise ; une décision prévient le salarié. Seuls les comptes actifs et activés sont prévenus.
+- **Désabonnement** : dans **Mon compte**, décocher « Recevoir les notifications par e-mail » (cochée par défaut). Les invitations et les liens de mot de passe partent toujours.
+- **Aucun texte saisi** (ni nom, ni motif, ni commentaire, ni type de congé, ni entreprise) : seulement des dates, un nombre de jours, le statut et le lien.
+- Un envoi qui échoue ou dépasse une limite ne bloque rien : la demande ou la décision est enregistrée, et l'échec est noté dans le journal du serveur.
+
 **Liens envoyés par e-mail**
 
 L'administrateur ne voit jamais les liens : l'application les envoie directement à la personne concernée.
@@ -107,7 +115,7 @@ L'administrateur ne voit jamais les liens : l'application les envoie directement
 - **Invitation** : valable **7 jours**. **Réinitialisation** : valable **1 heure** ; l'ancien mot de passe reste valable tant que le lien n'est pas utilisé.
 - Sur la page **Mot de passe oublié**, la réponse est la même que l'adresse existe ou non. Un e-mail ne part que si le compte est actif.
 - Les e-mails commencent par « Bonjour, » et ne reprennent **aucun texte saisi** (ni nom, ni entreprise) : personne ne peut faire partir son propre message depuis l'adresse de l'application.
-- Les envois sont **limités**, par heure : 30 e-mails pour les pages publiques (inscription, mot de passe oublié) sur tout le site, **200 par entreprise** pour les envois demandés par un administrateur connecté (import, invitations en attente, boutons de la fiche), et 3 vers une même adresse dans tous les cas ; enfin **450 sur 24 heures** pour tout le site, tous envois confondus (le quota gratuit de Gmail est d'environ 500 par jour). Au-delà, rien ne part, le lien déjà reçu reste valable, et l'inscription comme la gestion des comptes invitent à réessayer plus tard.
+- Les envois sont **limités**, par heure : 30 e-mails pour les pages publiques (inscription, mot de passe oublié) sur tout le site, **200 par entreprise** pour les envois demandés par un administrateur connecté (import, invitations en attente, boutons de la fiche) et les notifications de cette entreprise, qui partagent ce quota ; 3 vers une même adresse, et 20 pour les notifications (comptées à part) ; enfin **450 sur 24 heures** pour tout le site, tous envois confondus (le quota gratuit de Gmail est d'environ 500 par jour). Au-delà, rien ne part, le lien déjà reçu reste valable, et l'inscription comme la gestion des comptes invitent à réessayer plus tard.
 - Désactiver un compte, changer son e-mail ou changer son mot de passe dans « Mon compte » annule le lien en attente.
 - Si l'envoi échoue, le compte (ou l'espace de l'entreprise) est quand même créé : corrigez la configuration, puis utilisez « Envoyer les invitations en attente », « Renvoyer l'invitation » ou « Mot de passe oublié ? ».
 - Tant qu'il n'est pas activé, un compte apparaît « À activer » et ne peut pas se connecter.
@@ -231,9 +239,10 @@ Ces variables ne valent que pour ce terminal : il faudra les redéfinir dans un 
 | `MAIL_EXPEDITEUR` | expéditeur complet, ex. `Congés <adresse@gmail.com>` (Gmail envoie depuis l'adresse authentifiée) | `Congés <MAIL_UTILISATEUR>` |
 | `MAIL_SERVEUR`, `MAIL_PORT` | serveur SMTP (avec STARTTLS) | `smtp.gmail.com`, `587` |
 | `MAIL_LIMITE_HEURE` | e-mails par heure pour tout le site, depuis les pages publiques | `30` |
-| `MAIL_LIMITE_ADMIN_HEURE` | e-mails par heure **et par entreprise**, demandés par un administrateur connecté | `200` |
+| `MAIL_LIMITE_ADMIN_HEURE` | e-mails par heure **et par entreprise** : demandés par un administrateur connecté, et notifications | `200` |
 | `MAIL_LIMITE_JOUR` | e-mails sur 24 heures pour tout le site, tous envois confondus | `450` |
-| `MAIL_LIMITE_DESTINATAIRE` | e-mails par heure vers une même adresse | `3` |
+| `MAIL_LIMITE_DESTINATAIRE` | e-mails par heure vers une même adresse (hors notifications) | `3` |
+| `MAIL_LIMITE_NOTIFICATION_DESTINATAIRE` | notifications par heure vers une même adresse | `20` |
 | `CREER_DEMO` | créer « Démo » sur un site vide (`0`, `false` ou `non` : jamais) | `1` |
 
 ### Quand les e-mails ne partent pas
@@ -256,7 +265,7 @@ Une fois corrigé, le bouton « Envoyer les invitations en attente » renvoie le
 python -m pytest
 ```
 
-Près de 700 tests ; la suite complète peut prendre quelques minutes. Les tests n'envoient aucun e-mail. Pour ne lancer que les tests d'isolation entre entreprises :
+Plus de 700 tests ; la suite complète peut prendre quelques minutes. Les tests n'envoient aucun e-mail. Pour ne lancer que les tests d'isolation entre entreprises :
 
 ```
 python -m pytest tests/test_isolation.py
@@ -279,6 +288,7 @@ app/
   import_employes.py   import de la liste des employés (CSV, Excel) et invitations
   activation.py        liens d'activation : création, vérification, choix du mot de passe
   emails.py            envoi des e-mails (SMTP ou console) et liens envoyés
+  notifications.py     e-mails de nouvelle demande et de décision
   auth.py              connexion, mot de passe, utilisateur courant, contrôle des rôles
   routes.py            les pages (connexion, inscription, salarié, manager, calendrier, admin,
                        paramètres, types de congé, activation…)
@@ -382,7 +392,7 @@ Toutes les règles sont vérifiées côté serveur.
 **Sécurité**
 
 - Pas de jetons CSRF : la protection repose sur les cookies `SameSite=Lax`.
-- Trois niveaux de limites d'envoi : **par heure** (30 pour les pages publiques sur tout le site, 200 par entreprise pour les administrateurs), **par adresse** (3 par heure), et **par jour** (450 pour tout le site, tous envois confondus).
+- Trois niveaux de limites d'envoi : **par heure** (30 pour les pages publiques sur tout le site, 200 par entreprise pour les administrateurs et les notifications), **par adresse** (3 par heure, 20 pour les notifications), et **par jour** (450 pour tout le site, tous envois confondus).
 - Les limites communes (30 par heure, 450 par jour) peuvent être épuisées par une seule personne : les inscriptions et réinitialisations des autres, voire tous les envois jusqu'au lendemain, sont alors bloqués. Une entreprise ne peut pas épuiser à elle seule la limite horaire des administrateurs des autres.
 - Pendant un import, la base de l'entreprise reste réservée en écriture jusqu'à la fin (quelques secondes pour une longue liste) : les actions des autres personnes de **cette** entreprise attendent, et peuvent échouer sur un disque lent. Limite mineure acceptée.
 - Quelqu'un qui connaît une adresse peut encore lui faire envoyer 3 e-mails par heure avec « Mot de passe oublié » (chaque envoi annule le lien précédent).
@@ -390,7 +400,7 @@ Toutes les règles sont vérifiées côté serveur.
 - La réponse à « Mot de passe oublié » est identique, mais elle est plus lente quand un e-mail part réellement.
 - Un administrateur peut remplacer l'e-mail d'un compte par le sien puis demander un lien : il reste une personne de confiance.
 - Changer ou réinitialiser un mot de passe ne déconnecte pas les sessions déjà ouvertes ; pour couper l'accès immédiatement, désactivez le compte.
-- Les e-mails ne servent qu'aux invitations et aux mots de passe : les nouveautés sur les demandes ne s'affichent que dans l'application.
+- Les notifications partent pendant la requête : avec Gmail et plusieurs managers, l'envoi d'une demande peut prendre quelques secondes. Pas de nouvel essai, et rien à l'annulation d'une demande.
 - C'est un projet d'apprentissage : n'y saisissez pas de vraies données personnelles (en particulier de vrais justificatifs médicaux).
 
 ## Mettre l'appli en ligne sur PythonAnywhere (gratuit)

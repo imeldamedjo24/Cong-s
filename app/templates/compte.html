@@ -35,5 +35,13 @@
       <button type="submit" class="bouton-large">Enregistrer le mot de passe</button>
     </form>
   </section>
+
+  <section class="panneau">
+    <h2>Notifications</h2>
+    <form method="post" action="{{ url_for('routes.choisir_les_notifications') }}" class="formulaire-demande">
+      <label class="case"><input type="checkbox" name="notifications"{% if utilisateur['notifications'] %} checked{% endif %}> Recevoir les notifications par e-mail</label>
+      <button type="submit">Enregistrer</button>
+    </form>
+  </section>
 </div>
 {% endblock %}

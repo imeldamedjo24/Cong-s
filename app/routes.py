@@ -13,6 +13,7 @@ from app.auth import (changer_mot_de_passe, connexion_requise, role_requis,
 from app.db import (dossier_entreprise, dossier_uploads, entreprise_courante, get_db,
                     utiliser_entreprise)
 from app import import_employes
+from app.notifications import notifier_decision, notifier_nouvelle_demande
 from app.demandes import (absences_entre, annuler, autres_absents, creer_demande, decider,
                           demandes_de, demandes_en_attente, decisions_depuis,
                           demandes_traitees, get_demande, horodatage, ids_nouvelles_demandes,
@@ -222,6 +223,16 @@ def compte():
     return redirect(url_for("routes.compte"))
 
 
+@bp.route("/compte/notifications", methods=["POST"])
+@connexion_requise
+def choisir_les_notifications():
+    with get_db() as db:
+        db.execute("UPDATE utilisateurs SET notifications = ? WHERE id = ?",
+                   ("notifications" in request.form, utilisateur_courant()["id"]))
+    flash("Préférence enregistrée.", "succes")
+    return redirect(url_for("routes.compte"))
+
+
 def _page_erreur(message, statut):
     return render_template("erreur.html", message=message), statut
 
@@ -357,7 +368,7 @@ def nouvelle_demande():
         fichier = (envoye.filename, envoye.read())
 
     try:
-        creer_demande(
+        demande_id = creer_demande(
             get_db(), utilisateur_courant()["id"], saisie["type"], debut, fin,
             saisie["motif"], fichier, dossier_uploads(),
             current_app.config.get("AUJOURD_HUI") or date.today(),
@@ -365,6 +376,7 @@ def nouvelle_demande():
         )
     except RegleViolee as erreur:
         return _page_salarie(400, str(erreur), saisie)
+    notifier_nouvelle_demande(get_db(), demande_id)
     flash("Demande envoyée.", "succes")
     return redirect(url_for("routes.salarie"))
 
@@ -509,6 +521,7 @@ def decider_demande(id):
     except RegleViolee as erreur:
         flash(str(erreur), "erreur")
     else:
+        notifier_decision(get_db(), id)
         flash("Demande acceptée." if decision == "accepter" else "Demande refusée.", "succes")
     return redirect(url_for("routes.manager"))
 
