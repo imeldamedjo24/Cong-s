@@ -579,7 +579,7 @@ def test_panne_d_envoi_les_comptes_restent_et_on_s_arrete_au_premier_echec(
     monkeypatch.setattr("app.emails._transmettre", en_panne)
     page = texte(importer(admin, fichier_csv(CHLOE, DAVID)))
     assert "2 comptes créés, aucune invitation envoyée" in page
-    assert "L'envoi des e-mails a échoué" in page
+    assert "L'envoi des e-mails ne fonctionne pas pour le moment" in page
     assert essais == ["chloe@conges.local"]
     for email in ("chloe@conges.local", "david@conges.local"):
         assert lire(app, email)["jeton_activation"] is None

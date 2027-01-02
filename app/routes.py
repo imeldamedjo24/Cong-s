@@ -33,8 +33,11 @@ bp = Blueprint("routes", __name__)
 # La même réponse que l'adresse existe ou non, pour ne pas révéler qui a un compte.
 MESSAGE_OUBLI = ("Si un compte actif correspond à cette adresse, "
                  "un e-mail vient de lui être envoyé.")
-MESSAGE_ECHEC_ENVOI = ("L'e-mail n'a pas pu être envoyé à {}. Vérifiez la configuration de "
-                       "l'envoi des e-mails, puis réessayez.")
+# L'administrateur d'une entreprise ne peut rien régler lui-même : le diagnostic précis
+# va dans le journal du serveur, pour le responsable du site.
+MESSAGE_ECHEC_ENVOI = ("L'e-mail n'a pas pu être envoyé à {} : l'envoi des e-mails ne "
+                       "fonctionne pas pour le moment. Réessayez plus tard ; si le problème "
+                       "continue, prévenez le responsable du site.")
 
 MESSAGE_LIMITE = "Trop d'e-mails envoyés en peu de temps : réessayez plus tard."
 MESSAGE_LIMITE_DESTINATAIRE = ("Certaines adresses ont déjà reçu plusieurs e-mails dans "

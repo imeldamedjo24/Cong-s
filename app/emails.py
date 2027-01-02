@@ -1,5 +1,6 @@
 """Envoi des e-mails : liens d'activation et de réinitialisation."""
 import smtplib
+import socket
 import ssl
 from datetime import datetime, timedelta
 from email.message import EmailMessage
@@ -115,6 +116,7 @@ def _transmettre(destinataire: str, sujet: str, corps: str) -> None:
         print(f"\n{cadre}\nMode console : aucun envoi, voici l'e-mail\n"
               f"À : {destinataire}\nObjet : {sujet}\n\n{corps}\n{cadre}", flush=True)
         return
+    etape = "connexion"
     try:
         message = EmailMessage()
         message["From"] = config["MAIL_EXPEDITEUR"]
@@ -124,14 +126,44 @@ def _transmettre(destinataire: str, sujet: str, corps: str) -> None:
         smtp = smtplib.SMTP(config["MAIL_SERVEUR"], config["MAIL_PORT"], timeout=DELAI_SMTP)
         try:
             # Le contexte par défaut vérifie le certificat du serveur.
+            etape = "chiffrement"
             smtp.starttls(context=ssl.create_default_context())
+            etape = "identification"
             smtp.login(config["MAIL_UTILISATEUR"], config["MAIL_MOT_DE_PASSE"])
+            etape = "envoi"
             smtp.send_message(message)
         finally:
             _fermer(smtp)
     # SMTPException hérite d'OSError ; ValueError : adresse ou mot de passe mal formé.
     except (OSError, ValueError) as erreur:
-        raise EnvoiImpossible(str(erreur)) from erreur
+        raise EnvoiImpossible(f"{_diagnostic(erreur, etape)} ({erreur})") from erreur
+
+
+def _diagnostic(erreur: Exception, etape: str) -> str:
+    """Explique l'échec au responsable du site, dans le journal du serveur : l'erreur brute
+    de smtplib (« Connection unexpectedly closed ») ne dit pas quoi corriger."""
+    config = current_app.config
+    if not config["MAIL_MOT_DE_PASSE"].strip():
+        return ("MAIL_MOT_DE_PASSE est vide : définissez le mot de passe d'application dans "
+                "le même terminal que le serveur (ou dans le fichier WSGI en ligne).")
+    if isinstance(erreur, smtplib.SMTPAuthenticationError):
+        return ("Gmail refuse l'adresse ou le mot de passe d'application : vérifiez "
+                "MAIL_UTILISATEUR, créez un nouveau mot de passe d'application et "
+                "redéfinissez MAIL_MOT_DE_PASSE.")
+    if isinstance(erreur, smtplib.SMTPServerDisconnected) and etape == "identification":
+        return ("Gmail a coupé la connexion à l'identification : le mot de passe "
+                "d'application n'est sans doute plus valable. Créez-en un nouveau et "
+                "redéfinissez MAIL_MOT_DE_PASSE (un antivirus qui filtre les e-mails peut "
+                "aussi en être la cause).")
+    if isinstance(erreur, ssl.SSLCertVerificationError):
+        return ("Le certificat du serveur d'envoi n'a pas pu être vérifié : un antivirus ou "
+                "un proxy intercepte peut-être la connexion.")
+    if etape == "connexion" and isinstance(erreur, (socket.gaierror, TimeoutError,
+                                                      ConnectionError)):
+        return (f"Impossible de joindre le serveur d'envoi ({config['MAIL_SERVEUR']}:"
+                f"{config['MAIL_PORT']}) : vérifiez la connexion internet, MAIL_SERVEUR et "
+                "MAIL_PORT, ou un pare-feu.")
+    return f"Échec de l'envoi pendant l'étape « {etape} »."
 
 
 def _fermer(smtp) -> None:

@@ -67,6 +67,10 @@ def create_app(config=None):
         app.config["MAIL_EXPEDITEUR"] = f"Congés <{app.config['MAIL_UTILISATEUR']}>"
     app.extensions["emails_envoyes"] = []  # rempli seulement en test
     _verifier_url_publique(app)
+    if app.config["MAIL_UTILISATEUR"] and not app.config["MAIL_MOT_DE_PASSE"].strip():
+        app.logger.warning(
+            "MAIL_MOT_DE_PASSE est vide alors que MAIL_UTILISATEUR est défini : aucun e-mail "
+            "ne partira. Définissez le mot de passe d'application avant de lancer le serveur.")
     if app.config["SECRET_KEY"] == "dev" and not app.config["TESTING"]:
         app.logger.warning(
             "SECRET_KEY : clé secrète par défaut : à changer avant toute mise en ligne.")

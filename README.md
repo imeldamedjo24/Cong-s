@@ -236,6 +236,20 @@ Ces variables ne valent que pour ce terminal : il faudra les redéfinir dans un 
 | `MAIL_LIMITE_DESTINATAIRE` | e-mails par heure vers une même adresse | `3` |
 | `CREER_DEMO` | créer « Démo » sur un site vide (`0`, `false` ou `non` : jamais) | `1` |
 
+### Quand les e-mails ne partent pas
+
+Les administrateurs des entreprises voient seulement « l'envoi des e-mails ne fonctionne pas pour le moment » (ils ne peuvent rien régler eux-mêmes) ; les invitations restent en attente. La cause précise est écrite dans le terminal du serveur (ou le journal d'erreurs en ligne), sur une ligne `ERROR … envoi impossible (…)` :
+
+| Message dans le terminal | Que faire |
+|---|---|
+| `MAIL_MOT_DE_PASSE est vide` | définir le mot de passe d'application **dans le même terminal** que le serveur, avant `flask run` |
+| `Gmail a coupé la connexion à l'identification` | le mot de passe d'application n'est plus valable : en créer un nouveau, supprimer l'ancien, le redéfinir |
+| `Gmail refuse l'adresse ou le mot de passe d'application` | vérifier `MAIL_UTILISATEUR`, puis même chose |
+| `Le certificat du serveur d'envoi n'a pas pu être vérifié` | un antivirus ou un proxy intercepte la connexion |
+| `Impossible de joindre le serveur d'envoi` | connexion internet, pare-feu, `MAIL_SERVEUR` / `MAIL_PORT` |
+
+Une fois corrigé, le bouton « Envoyer les invitations en attente » renvoie les invitations restées bloquées. Pour une vraie mise en production, un service d'envoi professionnel (Brevo, Mailjet…) est plus fiable qu'un Gmail gratuit.
+
 ## Tests
 
 ```

@@ -4,6 +4,8 @@ import html
 import io
 import re
 import smtplib
+import socket
+import ssl
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
@@ -19,8 +21,9 @@ from tests.conftest import (connecter, dans_entreprise, emails, fichier_csv, imp
 
 REPONSE_OUBLI = ("Si un compte actif correspond à cette adresse, "
                  "un e-mail vient de lui être envoyé.")
-ECHEC = ("L'e-mail n'a pas pu être envoyé à {}. "
-         "Vérifiez la configuration de l'envoi des e-mails, puis réessayez.")
+ECHEC = ("L'e-mail n'a pas pu être envoyé à {} : l'envoi des e-mails ne fonctionne pas pour "
+         "le moment. Réessayez plus tard ; si le problème continue, prévenez le responsable "
+         "du site.")
 SECRET = "mon-secret-2026"
 CHLOE = fichier_csv("Chloé;chloe@conges.local;salarié;25;10")
 
@@ -257,10 +260,74 @@ def en_panne(*args, **kwargs):
     raise OSError("réseau coupé")
 
 
+class CoupureALIdentification(FauxSMTP):
+    def login(self, utilisateur, mot_de_passe):
+        raise smtplib.SMTPServerDisconnected("Connection unexpectedly closed")
+
+
+class RefusDuCode(FauxSMTP):
+    def login(self, utilisateur, mot_de_passe):
+        raise smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted")
+
+
+class CertificatRefuse(FauxSMTP):
+    def starttls(self, context):
+        raise ssl.SSLCertVerificationError("certificate verify failed")
+
+
+def injoignable(*args, **kwargs):
+    raise socket.gaierror(11001, "getaddrinfo failed")
+
+
+def trop_long(*args, **kwargs):
+    raise TimeoutError("timed out")
+
+
+@pytest.mark.parametrize("classe, mot_de_passe, attendu", [
+    (CoupureALIdentification, "secret-application",
+     "Gmail a coupé la connexion à l'identification : le mot de passe d'application n'est "
+     "sans doute plus valable. Créez-en un nouveau et redéfinissez MAIL_MOT_DE_PASSE (un "
+     "antivirus qui filtre les e-mails peut aussi en être la cause)."),
+    (CoupureALIdentification, "",
+     "MAIL_MOT_DE_PASSE est vide : définissez le mot de passe d'application dans le même "
+     "terminal que le serveur (ou dans le fichier WSGI en ligne)."),
+    (RefusDuCode, "secret-application",
+     "Gmail refuse l'adresse ou le mot de passe d'application : vérifiez MAIL_UTILISATEUR, "
+     "créez un nouveau mot de passe d'application et redéfinissez MAIL_MOT_DE_PASSE."),
+    (CertificatRefuse, "secret-application",
+     "Le certificat du serveur d'envoi n'a pas pu être vérifié : un antivirus ou un proxy "
+     "intercepte peut-être la connexion."),
+    (injoignable, "secret-application",
+     "Impossible de joindre le serveur d'envoi (smtp.gmail.com:587) : vérifiez la connexion "
+     "internet, MAIL_SERVEUR et MAIL_PORT, ou un pare-feu."),
+    (trop_long, "secret-application",
+     "Impossible de joindre le serveur d'envoi (smtp.gmail.com:587) : vérifiez la connexion "
+     "internet, MAIL_SERVEUR et MAIL_PORT, ou un pare-feu."),
+])
+def test_diagnostic_clair_pour_le_responsable_du_site(app, monkeypatch, caplog, classe,
+                                                      mot_de_passe, attendu):
+    configurer_smtp(app, monkeypatch, classe)
+    app.config["MAIL_MOT_DE_PASSE"] = mot_de_passe
+    with app.app_context(), pytest.raises(EnvoiImpossible) as erreur:
+        envoyer_email("chloe@conges.local", "Objet", "Corps")
+    assert str(erreur.value).startswith(attendu)
+    # Le détail technique reste à la fin, pour chercher plus loin si besoin.
+    assert "(" in str(erreur.value).removeprefix(attendu)
+
+
+def test_le_diagnostic_apparait_dans_le_journal_pas_sur_la_page(app, admin, monkeypatch,
+                                                              caplog):
+    configurer_smtp(app, monkeypatch, CoupureALIdentification)
+    page = texte(importer(admin, CHLOE))
+    assert "mot de passe d'application n'est sans doute plus valable" in caplog.text
+    assert "MAIL_MOT_DE_PASSE" not in page and "mot de passe d'application" not in page
+    assert "L'envoi des e-mails ne fonctionne pas pour le moment." in page
+
+
 def test_echec_a_la_creation(app, admin, monkeypatch):
     configurer_smtp(app, monkeypatch, en_panne)
     page = texte(importer(admin, CHLOE))
-    assert "L'envoi des e-mails a échoué : vérifiez sa configuration." in page
+    assert "L'envoi des e-mails ne fonctionne pas pour le moment." in page
     assert "1 compte créé, aucune invitation envoyée" in page
     compte = lire(app, "chloe@conges.local")
     assert (compte["jeton_activation"], compte["jeton_expire_le"]) == (None, None)
@@ -328,17 +395,19 @@ def test_oubli_adresse_invalide_meme_reponse_sans_envoi(app, client):
     assert emails(app) == []
 
 
-@pytest.mark.parametrize("utilisateur, url, attendus", [
-    ("", "", []),
-    ("", "http://exemple.org", ["https://"]),
-    ("appli@example.org", "", ["URL_PUBLIQUE"]),
-    ("appli@example.org", "https://pseudo.pythonanywhere.com/", []),
-    ("appli@example.org", "http://localhost:5000", ["https://"]),
+@pytest.mark.parametrize("utilisateur, mot_de_passe, url, attendus", [
+    ("", "", "", []),
+    ("", "", "http://exemple.org", ["https://"]),
+    ("appli@example.org", "code", "", ["URL_PUBLIQUE"]),
+    ("appli@example.org", "code", "https://pseudo.pythonanywhere.com/", []),
+    ("appli@example.org", "code", "http://localhost:5000", ["https://"]),
+    ("appli@example.org", "  ", "https://pseudo.pythonanywhere.com/", ["MAIL_MOT_DE_PASSE"]),
 ])
-def test_avertissements_de_configuration(tmp_path, caplog, utilisateur, url, attendus):
+def test_avertissements_de_configuration(tmp_path, caplog, utilisateur, mot_de_passe, url,
+                                         attendus):
     config = create_app({
-        "TESTING": True, "DOSSIER_DONNEES": str(tmp_path),
-        "MAIL_UTILISATEUR": utilisateur, "URL_PUBLIQUE": url}).config
+        "TESTING": True, "DOSSIER_DONNEES": str(tmp_path), "MAIL_UTILISATEUR": utilisateur,
+        "MAIL_MOT_DE_PASSE": mot_de_passe, "URL_PUBLIQUE": url}).config
     assert config["URL_PUBLIQUE"] == url.rstrip("/")
     messages = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
     assert len(messages) == len(attendus)
@@ -465,7 +534,7 @@ def test_limite_atteinte_message_clair_a_la_creation_et_au_renvoi(app, admin):
              texte(envoyer_depuis_l_admin(app, admin, "alice@conges.local"))]
     for page in pages:
         assert TROP_D_ENVOIS in page
-        assert "Vérifiez la configuration" not in page
+        assert "ne fonctionne pas pour le moment" not in page
 
 
 def test_limite_atteinte_oubli_reste_neutre(app, client):
