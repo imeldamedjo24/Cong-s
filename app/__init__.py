@@ -55,7 +55,10 @@ def create_app(config=None):
         MAIL_LIMITE_DESTINATAIRE=int(os.environ.get("MAIL_LIMITE_DESTINATAIRE", "3")),
         # Invitations envoyées par un administrateur connecté (import, fiche), par entreprise.
         MAIL_LIMITE_ADMIN_HEURE=int(os.environ.get("MAIL_LIMITE_ADMIN_HEURE", "200")),
-        # Notifications (nouvelle demande, décision) par heure vers une même adresse.
+        # Notifications (nouvelle demande, décision) : par heure et par entreprise, puis
+        # par heure vers une même adresse.
+        MAIL_LIMITE_NOTIFICATION_HEURE=int(
+            os.environ.get("MAIL_LIMITE_NOTIFICATION_HEURE", "60")),
         MAIL_LIMITE_NOTIFICATION_DESTINATAIRE=int(
             os.environ.get("MAIL_LIMITE_NOTIFICATION_DESTINATAIRE", "20")),
         # Tous les e-mails du site sur 24 heures (quota gratuit de Gmail : environ 500).

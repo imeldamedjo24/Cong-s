@@ -14,11 +14,11 @@ Comme pour les invitations, **aucun texte saisi par quelqu'un** (nom, motif, com
 - « Nouvelle demande de congé à traiter » : « Une demande d'absence du 12/01/2027 au 14/01/2027 (3 jours) attend votre décision : {lien} »
 - « Votre demande de congé est acceptée » / « … est refusée » : « Votre demande d'absence du 12/01/2027 au 14/01/2027 (3 jours) a été acceptée. Détails : {lien} »
 
-Les demi-journées apparaissent comme dans l'appli (« 12/01/2027 après-midi », « 2,5 jours »).
+Les demi-journées apparaissent comme dans l'appli (« 12/01/2027 après-midi », « 2,5 jours »). Pour un seul jour : « le 12/01/2027 » (avec « matin » ou « après-midi » pour une demi-journée).
 
 ## 3. Règles d'envoi
 - **Une notification qui échoue ne bloque jamais l'action** : la demande est enregistrée, la décision aussi ; l'échec est écrit dans le journal du serveur (avec le diagnostic clair existant). Pas de message d'erreur à l'utilisateur, pas de nouvel essai.
-- **Limites** : nouvelle catégorie `notification`, comptée par entreprise avec les envois des administrateurs (200 par heure et par entreprise) et dans le plafond du site (450 par 24 h). La limite par destinataire est plus large pour les notifications : **20 par heure** (`MAIL_LIMITE_NOTIFICATION_DESTINATAIRE`), un manager pouvant recevoir beaucoup de demandes. Notification bloquée par une limite : ignorée et notée dans le journal.
+- **Limites** : nouvelle catégorie `notification`, avec son propre quota par entreprise (60 par heure, `MAIL_LIMITE_NOTIFICATION_HEURE`, à part de celui des administrateurs ; modifié après la revue) et comptée dans le plafond du site (450 par 24 h). La limite par destinataire est plus large pour les notifications : **20 par heure** (`MAIL_LIMITE_NOTIFICATION_DESTINATAIRE`), un manager pouvant recevoir beaucoup de demandes. Notification bloquée par une limite : ignorée et notée dans le journal.
 - Les e-mails partent pendant la requête (quelques secondes avec Gmail s'il y a plusieurs managers) : accepté pour ce projet.
 
 ## 4. Décisions de Claude (modifiables)

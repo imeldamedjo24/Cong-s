@@ -115,7 +115,7 @@ L'administrateur ne voit jamais les liens : l'application les envoie directement
 - **Invitation** : valable **7 jours**. **Réinitialisation** : valable **1 heure** ; l'ancien mot de passe reste valable tant que le lien n'est pas utilisé.
 - Sur la page **Mot de passe oublié**, la réponse est la même que l'adresse existe ou non. Un e-mail ne part que si le compte est actif.
 - Les e-mails commencent par « Bonjour, » et ne reprennent **aucun texte saisi** (ni nom, ni entreprise) : personne ne peut faire partir son propre message depuis l'adresse de l'application.
-- Les envois sont **limités**, par heure : 30 e-mails pour les pages publiques (inscription, mot de passe oublié) sur tout le site, **200 par entreprise** pour les envois demandés par un administrateur connecté (import, invitations en attente, boutons de la fiche) et les notifications de cette entreprise, qui partagent ce quota ; 3 vers une même adresse, et 20 pour les notifications (comptées à part) ; enfin **450 sur 24 heures** pour tout le site, tous envois confondus (le quota gratuit de Gmail est d'environ 500 par jour). Au-delà, rien ne part, le lien déjà reçu reste valable, et l'inscription comme la gestion des comptes invitent à réessayer plus tard.
+- Les envois sont **limités**, par heure : 30 e-mails pour les pages publiques (inscription, mot de passe oublié) sur tout le site, **200 par entreprise** pour les envois demandés par un administrateur connecté (import, invitations en attente, boutons de la fiche), **60 notifications par entreprise** (quota à part : les demandes ne bloquent pas les invitations, ni l'inverse) ; 3 vers une même adresse, et 20 pour les notifications (comptées à part) ; enfin **450 sur 24 heures** pour tout le site, tous envois confondus (le quota gratuit de Gmail est d'environ 500 par jour). Au-delà, rien ne part, le lien déjà reçu reste valable, et l'inscription comme la gestion des comptes invitent à réessayer plus tard.
 - Désactiver un compte, changer son e-mail ou changer son mot de passe dans « Mon compte » annule le lien en attente.
 - Si l'envoi échoue, le compte (ou l'espace de l'entreprise) est quand même créé : corrigez la configuration, puis utilisez « Envoyer les invitations en attente », « Renvoyer l'invitation » ou « Mot de passe oublié ? ».
 - Tant qu'il n'est pas activé, un compte apparaît « À activer » et ne peut pas se connecter.
@@ -239,7 +239,8 @@ Ces variables ne valent que pour ce terminal : il faudra les redéfinir dans un 
 | `MAIL_EXPEDITEUR` | expéditeur complet, ex. `Congés <adresse@gmail.com>` (Gmail envoie depuis l'adresse authentifiée) | `Congés <MAIL_UTILISATEUR>` |
 | `MAIL_SERVEUR`, `MAIL_PORT` | serveur SMTP (avec STARTTLS) | `smtp.gmail.com`, `587` |
 | `MAIL_LIMITE_HEURE` | e-mails par heure pour tout le site, depuis les pages publiques | `30` |
-| `MAIL_LIMITE_ADMIN_HEURE` | e-mails par heure **et par entreprise** : demandés par un administrateur connecté, et notifications | `200` |
+| `MAIL_LIMITE_ADMIN_HEURE` | e-mails par heure **et par entreprise**, demandés par un administrateur connecté | `200` |
+| `MAIL_LIMITE_NOTIFICATION_HEURE` | notifications par heure **et par entreprise** | `60` |
 | `MAIL_LIMITE_JOUR` | e-mails sur 24 heures pour tout le site, tous envois confondus | `450` |
 | `MAIL_LIMITE_DESTINATAIRE` | e-mails par heure vers une même adresse (hors notifications) | `3` |
 | `MAIL_LIMITE_NOTIFICATION_DESTINATAIRE` | notifications par heure vers une même adresse | `20` |
@@ -392,8 +393,9 @@ Toutes les règles sont vérifiées côté serveur.
 **Sécurité**
 
 - Pas de jetons CSRF : la protection repose sur les cookies `SameSite=Lax`.
-- Trois niveaux de limites d'envoi : **par heure** (30 pour les pages publiques sur tout le site, 200 par entreprise pour les administrateurs et les notifications), **par adresse** (3 par heure, 20 pour les notifications), et **par jour** (450 pour tout le site, tous envois confondus).
+- Trois niveaux de limites d'envoi : **par heure** (30 pour les pages publiques sur tout le site, 200 par entreprise pour les administrateurs, 60 par entreprise pour les notifications), **par adresse** (3 par heure, 20 pour les notifications), et **par jour** (450 pour tout le site, tous envois confondus).
 - Les limites communes (30 par heure, 450 par jour) peuvent être épuisées par une seule personne : les inscriptions et réinitialisations des autres, voire tous les envois jusqu'au lendemain, sont alors bloqués. Une entreprise ne peut pas épuiser à elle seule la limite horaire des administrateurs des autres.
+- Risque accepté : des demandes créées puis annulées en boucle peuvent encore entamer le plafond de 450 e-mails par jour de tout le site.
 - Pendant un import, la base de l'entreprise reste réservée en écriture jusqu'à la fin (quelques secondes pour une longue liste) : les actions des autres personnes de **cette** entreprise attendent, et peuvent échouer sur un disque lent. Limite mineure acceptée.
 - Quelqu'un qui connaît une adresse peut encore lui faire envoyer 3 e-mails par heure avec « Mot de passe oublié » (chaque envoi annule le lien précédent).
 - Des demandes exactement simultanées peuvent dépasser un peu ces limites.

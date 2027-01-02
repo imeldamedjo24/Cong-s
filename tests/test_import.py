@@ -572,7 +572,7 @@ def test_panne_d_envoi_les_comptes_restent_et_on_s_arrete_au_premier_echec(
         admin, app, monkeypatch):
     essais = []
 
-    def en_panne(destinataire, sujet, corps):
+    def en_panne(destinataire, sujet, corps, delai):
         essais.append(destinataire)
         raise EnvoiImpossible("réseau coupé")
 
@@ -805,7 +805,7 @@ def test_panne_en_cours_d_import_rien_n_est_garde(admin, app, monkeypatch):
 def test_les_invitations_partent_apres_l_enregistrement(admin, app, monkeypatch):
     vus = []
 
-    def transmettre(destinataire, sujet, corps):
+    def transmettre(destinataire, sujet, corps, delai):
         # Au moment de l'envoi, le compte est déjà enregistré (visible d'une autre connexion).
         vus.append(lire(app, destinataire) is not None)
 

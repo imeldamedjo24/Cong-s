@@ -246,18 +246,15 @@ def entreprise_de_l_email(email: str):
 
 def compter_envois(destinataire: str, depuis: datetime, categorie: str = "public",
                    entreprise_id: int | None = None) -> tuple[int, int]:
-    """E-mails partis après `depuis` : le total de cette catégorie, puis ceux vers cette
-    adresse.
-
-    'admin' et 'notification' ont un total commun, celui de cette entreprise. Vers une
-    adresse, les notifications sont comptées à part des autres e-mails."""
-    categories = ("public", "public") if categorie == "public" else ("admin", "notification")
+    """E-mails partis après `depuis` : ceux de cette catégorie (pour 'admin' et
+    'notification', ceux de cette entreprise seulement), puis ceux vers cette adresse, les
+    notifications étant comptées à part des autres e-mails."""
     ligne = get_plateforme().execute(
-        "SELECT COALESCE(SUM(categorie IN (?, ?) AND (? IS NULL OR entreprise_id = ?)), 0),"
+        "SELECT COALESCE(SUM(categorie = ? AND (? IS NULL OR entreprise_id = ?)), 0),"
         " COALESCE(SUM(destinataire = ?"
         " AND (categorie = 'notification') = (? = 'notification')), 0)"
         " FROM envois WHERE moment > ?",
-        (*categories, entreprise_id, entreprise_id, _normaliser(destinataire), categorie,
+        (categorie, entreprise_id, entreprise_id, _normaliser(destinataire), categorie,
          depuis.isoformat(timespec="seconds")),
     ).fetchone()
     return ligne[0], ligne[1]

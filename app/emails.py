@@ -38,16 +38,25 @@ Si vous n'attendiez pas ce message, ignorez-le.
 
 
 class EnvoiImpossible(Exception):
-    """L'e-mail n'a pas pu être envoyé."""
+    """L'e-mail n'a pas pu être envoyé.
+
+    `etape` : où l'envoi SMTP a échoué (« préparation », « connexion », « chiffrement »,
+    « identification » ou « envoi »), None hors SMTP."""
+
+    def __init__(self, message: str, etape: str | None = None):
+        super().__init__(message)
+        self.etape = etape
 
 
 class LimiteAtteinte(EnvoiImpossible):
     """Envoi refusé : trop d'e-mails sont partis depuis une heure.
 
-    `par_destinataire` : c'est cette adresse qui en a trop reçu, pas le site."""
+    `limite` : le réglage atteint ; `par_destinataire` : c'est cette adresse qui en a trop
+    reçu, pas le site."""
 
-    def __init__(self, message: str, par_destinataire: bool = False):
+    def __init__(self, message: str, limite: str, par_destinataire: bool = False):
         super().__init__(message)
+        self.limite = limite
         self.par_destinataire = par_destinataire
 
 
@@ -63,10 +72,10 @@ def _limites_actives() -> bool:
 
 # Catégories d'envoi : les pages publiques (inscription, mot de passe oublié), limitées pour
 # tout le site, et les administrateurs connectés (import, boutons de la fiche), limités par
-# entreprise : une entreprise ne peut pas épuiser le quota des autres. Les notifications
-# partagent le quota horaire des administrateurs de leur entreprise.
+# entreprise : une entreprise ne peut pas épuiser le quota des autres. Les notifications ont
+# leur propre quota par entreprise : des demandes en boucle ne bloquent pas les invitations.
 LIMITES = {"public": "MAIL_LIMITE_HEURE", "admin": "MAIL_LIMITE_ADMIN_HEURE",
-           "notification": "MAIL_LIMITE_ADMIN_HEURE"}
+           "notification": "MAIL_LIMITE_NOTIFICATION_HEURE"}
 
 
 def _entreprise_de_l_envoi(categorie: str) -> int | None:
@@ -75,42 +84,42 @@ def _entreprise_de_l_envoi(categorie: str) -> int | None:
 
 def verifier_limite(destinataire: str, categorie: str = "public") -> None:
     """Lève LimiteAtteinte si trop d'e-mails sont partis : depuis une heure dans cette
-    catégorie (pour 'admin' et 'notification', ensemble, dans l'entreprise courante) ou
-    vers cette adresse, ou depuis 24 heures sur tout le site."""
+    catégorie (pour 'admin' et 'notification', dans l'entreprise courante) ou vers cette
+    adresse, ou depuis 24 heures sur tout le site."""
     if not _limites_actives():
         return
     total, au_destinataire = compter_envois(
         destinataire, _maintenant() - timedelta(hours=1), categorie,
         _entreprise_de_l_envoi(categorie))
     if total >= current_app.config[LIMITES[categorie]]:
-        raise LimiteAtteinte("limite d'envoi atteinte")
+        raise LimiteAtteinte("limite d'envoi atteinte", LIMITES[categorie])
     # Un manager peut recevoir beaucoup de demandes : limite plus large, comptée à part.
     limite_adresse = ("MAIL_LIMITE_NOTIFICATION_DESTINATAIRE" if categorie == "notification"
                       else "MAIL_LIMITE_DESTINATAIRE")
     if au_destinataire >= current_app.config[limite_adresse]:
-        raise LimiteAtteinte("limite d'envoi atteinte", par_destinataire=True)
+        raise LimiteAtteinte("limite d'envoi atteinte", limite_adresse, par_destinataire=True)
     # Plafond de tout le site sur 24 heures, tous envois confondus : le quota gratuit de
     # Gmail (environ 500 par jour) n'est jamais dépassé, quel que soit le nombre d'entreprises.
     jour = compter_envois_depuis(_maintenant() - timedelta(days=1))
     if jour >= current_app.config["MAIL_LIMITE_JOUR"]:
-        raise LimiteAtteinte("limite d'envoi atteinte")
+        raise LimiteAtteinte("limite d'envoi atteinte", "MAIL_LIMITE_JOUR")
 
 
 def envoyer_email(destinataire: str, sujet: str, corps: str,
-                  categorie: str = "public") -> None:
+                  categorie: str = "public", delai: int = DELAI_SMTP) -> None:
     """Envoie un e-mail en texte simple ; lève EnvoiImpossible.
 
     En test, l'e-mail est seulement gardé en mémoire. Sans MAIL_UTILISATEUR (mode
     console), il est affiché dans le terminal du serveur. Le nombre d'envois par heure est
     limité ; seuls les envois réussis sont comptés."""
     verifier_limite(destinataire, categorie)
-    _transmettre(destinataire, sujet, corps)
+    _transmettre(destinataire, sujet, corps, delai)
     if _limites_actives():
         noter_envoi(destinataire, _maintenant(), categorie,
                     _entreprise_de_l_envoi(categorie))
 
 
-def _transmettre(destinataire: str, sujet: str, corps: str) -> None:
+def _transmettre(destinataire: str, sujet: str, corps: str, delai: int) -> None:
     config = current_app.config
     if config["TESTING"]:
         current_app.extensions["emails_envoyes"].append(
@@ -121,14 +130,15 @@ def _transmettre(destinataire: str, sujet: str, corps: str) -> None:
         print(f"\n{cadre}\nMode console : aucun envoi, voici l'e-mail\n"
               f"À : {destinataire}\nObjet : {sujet}\n\n{corps}\n{cadre}", flush=True)
         return
-    etape = "connexion"
+    etape = "préparation"  # une adresse mal formée échoue ici, avant de joindre le serveur
     try:
         message = EmailMessage()
         message["From"] = config["MAIL_EXPEDITEUR"]
         message["To"] = destinataire
         message["Subject"] = sujet
         message.set_content(corps)
-        smtp = smtplib.SMTP(config["MAIL_SERVEUR"], config["MAIL_PORT"], timeout=DELAI_SMTP)
+        etape = "connexion"
+        smtp = smtplib.SMTP(config["MAIL_SERVEUR"], config["MAIL_PORT"], timeout=delai)
         try:
             # Le contexte par défaut vérifie le certificat du serveur.
             etape = "chiffrement"
@@ -141,7 +151,7 @@ def _transmettre(destinataire: str, sujet: str, corps: str) -> None:
             _fermer(smtp)
     # SMTPException hérite d'OSError ; ValueError : adresse ou mot de passe mal formé.
     except (OSError, ValueError) as erreur:
-        raise EnvoiImpossible(f"{_diagnostic(erreur, etape)} ({erreur})") from erreur
+        raise EnvoiImpossible(f"{_diagnostic(erreur, etape)} ({erreur})", etape) from erreur
 
 
 def _diagnostic(erreur: Exception, etape: str) -> str:

@@ -1,5 +1,6 @@
 """Notifications par e-mail : nouvelle demande (managers) et décision (salarié)."""
 import html
+import smtplib
 import sqlite3
 from datetime import date, timedelta
 
@@ -10,7 +11,7 @@ from app.db import get_db
 from app.emails import EnvoiImpossible, envoyer_email
 from app.plateforme import creer_entreprise, inscrire_email
 from tests.conftest import connecter, dans_entreprise, emails
-from tests.test_emails import MIDI, configurer_smtp, en_panne, limiter
+from tests.test_emails import MIDI, FauxSMTP, configurer_smtp, en_panne, limiter
 
 MARC = "marc@conges.local"
 ALICE = "alice@conges.local"
@@ -142,7 +143,10 @@ def test_demande_deja_traitee_pas_de_second_e_mail(app):
     ("2027-01-12", "2027-01-13", {"fin_matin": "1"},
      "du 12/01/2027 au 13/01/2027 matin (1,5 jour)"),
     ("2027-01-12", "2027-01-12", {"fin_matin": "1"},
-     "du 12/01/2027 au 12/01/2027 matin (0,5 jour)"),
+     "le 12/01/2027 matin (0,5 jour)"),
+    ("2027-01-12", "2027-01-12", {"debut_apres_midi": "1"},
+     "le 12/01/2027 après-midi (0,5 jour)"),
+    ("2027-01-12", "2027-01-12", {}, "le 12/01/2027 (1 jour)"),
 ])
 def test_demi_journees(app, debut, fin, cases, attendu):
     demander(client_de(app, "Alice"), debut, fin, **cases)
@@ -185,17 +189,127 @@ def test_un_envoi_en_echec_n_empeche_pas_les_suivants(app, monkeypatch):
     ajouter_compte(app, "nora@conges.local")
     essais = []
 
-    def envoi(destinataire, *args):
+    def envoi(destinataire, *args, **kwargs):
         essais.append(destinataire)
-        raise EnvoiImpossible("refusé")
+        raise EnvoiImpossible("refusé", etape="envoi")
 
     monkeypatch.setattr(notifications, "envoyer_email", envoi)
     demander(client_de(app, "Alice"))
     assert sorted(essais) == [MARC, "nora@conges.local"]
 
 
+def quatre_managers(app):
+    for numero in (2, 3, 4):
+        ajouter_compte(app, f"manager{numero}@conges.local")
+
+
+def journal(caplog, niveau):
+    return [r.getMessage() for r in caplog.records if r.levelname == niveau]
+
+
+class CompteurSMTP(FauxSMTP):
+    """Serveur factice qui retient chaque connexion ; les classes dérivées tombent en panne."""
+    connexions = []
+
+    def __init__(self, serveur, port, timeout):
+        super().__init__(serveur, port, timeout)
+        self.connexions.append(timeout)
+
+
+class Injoignable(CompteurSMTP):
+    def __init__(self, serveur, port, timeout):
+        super().__init__(serveur, port, timeout)
+        raise TimeoutError("timed out")
+
+
+class SansChiffrement(CompteurSMTP):
+    def starttls(self, context):
+        raise smtplib.SMTPNotSupportedError("STARTTLS absent")
+
+
+class IdentificationRefusee(CompteurSMTP):
+    def login(self, utilisateur, mot_de_passe):
+        raise smtplib.SMTPAuthenticationError(535, b"refus")
+
+
+class DestinataireRefuse(CompteurSMTP):
+    def send_message(self, message):
+        raise smtplib.SMTPRecipientsRefused({})
+
+
+@pytest.mark.parametrize("serveur, tentatives", [
+    (Injoignable, 1), (SansChiffrement, 1), (IdentificationRefusee, 1),
+    (DestinataireRefuse, 4),  # un refus à l'envoi ne concerne que ce destinataire
+])
+def test_serveur_en_panne_une_seule_tentative(app, monkeypatch, caplog, serveur, tentatives):
+    quatre_managers(app)
+    alice = client_de(app, "Alice")
+    configurer_smtp(app, monkeypatch, serveur)
+    CompteurSMTP.connexions.clear()
+    assert "Demande envoyée." in texte(demander(alice))
+    assert CompteurSMTP.connexions == [8] * tentatives  # délai court pour les notifications
+    erreurs = journal(caplog, "ERROR")
+    assert len(erreurs) == tentatives
+    if tentatives == 1:
+        assert "4 destinataire(s) non prévenu(s)" in erreurs[0]
+
+
+def test_panne_apres_un_premier_envoi_compte_les_restants(app, monkeypatch, caplog):
+    quatre_managers(app)
+    essais = []
+
+    def envoi(destinataire, *args, **kwargs):
+        essais.append(destinataire)
+        if len(essais) > 1:
+            raise EnvoiImpossible("coupure", etape="connexion")
+
+    monkeypatch.setattr(notifications, "envoyer_email", envoi)
+    demander(client_de(app, "Alice"))
+    assert len(essais) == 2
+    (erreur,) = journal(caplog, "ERROR")
+    assert "3 destinataire(s) non prévenu(s)" in erreur
+
+
+def test_adresse_mal_formee_ne_prive_pas_les_autres(app, monkeypatch):
+    executer(app, "UPDATE utilisateurs SET email = ? WHERE email = ?", ("a@x.org\nb", MARC))
+    ajouter_compte(app, "nora@conges.local")
+    alice = client_de(app, "Alice")
+    configurer_smtp(app, monkeypatch, CompteurSMTP)
+    CompteurSMTP.connexions.clear()
+    demander(alice)
+    assert len(CompteurSMTP.connexions) == 1
+    assert FauxSMTP.journal[-2][1]["To"] == "nora@conges.local"
+
+
+def test_erreur_imprevue_pour_un_manager_les_suivants_sont_prevenus(app, monkeypatch, caplog):
+    quatre_managers(app)
+    essais = []
+
+    def envoi(destinataire, *args, **kwargs):
+        essais.append(destinataire)
+        if len(essais) == 1:
+            raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(notifications, "envoyer_email", envoi)
+    demander(client_de(app, "Alice"))
+    assert len(essais) == 4
+    assert "database is locked" in caplog.text
+
+
+@pytest.mark.parametrize("reglage", [
+    "MAIL_LIMITE_NOTIFICATION_DESTINATAIRE", "MAIL_LIMITE_NOTIFICATION_HEURE",
+    "MAIL_LIMITE_JOUR"])
+def test_le_journal_dit_quelle_limite_bloque(app, caplog, reglage):
+    alice = client_de(app, "Alice")
+    limiter(app)
+    app.config[reglage] = 0
+    demander(alice)
+    (avertissement,) = journal(caplog, "WARNING")
+    assert reglage in avertissement and MARC not in avertissement
+
+
 def test_erreur_imprevue_ne_bloque_pas_la_demande(app, monkeypatch, caplog):
-    def envoi(*args):
+    def envoi(*args, **kwargs):
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(notifications, "envoyer_email", envoi)
@@ -252,18 +366,44 @@ def test_les_notifications_ne_bloquent_pas_les_liens_de_mot_de_passe(app):
     envoyer(app, "notification")  # et inversement
 
 
-def test_quota_horaire_partage_avec_les_administrateurs_par_entreprise(app):
+def test_quota_horaire_des_notifications_propre_a_chaque_entreprise(app):
     with app.app_context():
         autre = creer_entreprise("Autre")
     limiter(app, heure=1)
-    app.config["MAIL_LIMITE_ADMIN_HEURE"] = 3
+    app.config.update(MAIL_LIMITE_NOTIFICATION_HEURE=2, MAIL_LIMITE_ADMIN_HEURE=1)
     envoyer(app, "notification", "a@conges.local")
-    envoyer(app, "admin", "b@conges.local")
-    envoyer(app, "notification", "c@conges.local")
-    refuse(app, "notification", "d@conges.local")
+    envoyer(app, "notification", "b@conges.local")
+    refuse(app, "notification", "c@conges.local")
+    envoyer(app, "admin", "d@conges.local")  # ni le quota admin
     refuse(app, "admin", "e@conges.local")
-    envoyer(app, "notification", "f@conges.local", autre)
-    envoyer(app, "public", "g@conges.local")  # la limite publique n'est pas touchée
+    envoyer(app, "public", "f@conges.local")  # ni le quota public
+    envoyer(app, "notification", "g@conges.local", autre)  # ni l'autre entreprise
+
+
+def test_quota_admin_epuise_les_notifications_partent(app):
+    limiter(app)
+    app.config["MAIL_LIMITE_ADMIN_HEURE"] = 0
+    envoyer(app, "notification")
+
+
+def test_quota_horaire_des_notifications_configurable(app, tmp_path, monkeypatch):
+    assert app.config["MAIL_LIMITE_NOTIFICATION_HEURE"] == 60
+    monkeypatch.setenv("MAIL_LIMITE_NOTIFICATION_HEURE", "9")
+    autre = create_app({"TESTING": True, "DOSSIER_DONNEES": str(tmp_path)})
+    assert autre.config["MAIL_LIMITE_NOTIFICATION_HEURE"] == 9
+
+
+def test_creer_puis_annuler_en_boucle_ne_bloque_pas_les_invitations(app):
+    alice, sophie = client_de(app, "Alice"), client_de(app, "Sophie")
+    limiter(app)
+    app.config.update(MAIL_LIMITE_NOTIFICATION_HEURE=3, MAIL_LIMITE_ADMIN_HEURE=1)
+    for numero in range(1, 6):
+        demander(alice)
+        alice.post(f"/demandes/{numero}/annuler")
+    assert destinataires(app) == [MARC] * 3
+    ((ines,),) = executer(app, "SELECT id FROM utilisateurs WHERE nom = 'Inès'")
+    page = texte(sophie.post(f"/admin/comptes/{ines}/lien", follow_redirects=True))
+    assert "Invitation envoyée à ines@conges.local." in page
 
 
 def test_plafond_quotidien_pour_les_notifications(app):
